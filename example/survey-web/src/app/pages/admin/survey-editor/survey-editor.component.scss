@@ -1,0 +1,165 @@
+.editor-section-title {
+  margin: 0 0 20px;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--apple-text-primary);
+}
+
+.question-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.question-badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--apple-blue);
+  background-color: var(--apple-blue-bg);
+  padding: 4px 12px;
+  border-radius: var(--apple-radius-pill);
+}
+
+.btn-delete {
+  color: var(--apple-text-secondary);
+
+  &:hover:not(:disabled) {
+    background-color: var(--apple-red-bg);
+    color: var(--apple-red);
+  }
+}
+
+.question-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.options-panel {
+  margin-top: 18px;
+  padding: 16px;
+  background-color: var(--apple-bg-page);
+  border-radius: var(--apple-radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.option-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.add-question-tile {
+  width: 100%;
+  padding: 16px;
+  border: 1.5px dashed var(--apple-border-input);
+  border-radius: var(--apple-radius-lg);
+  background-color: var(--apple-bg-glass);
+  color: var(--apple-link);
+  font-family: var(--apple-font-sans);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+
+  &:hover {
+    border-color: var(--apple-blue);
+    background-color: var(--apple-bg-surface);
+  }
+}
+
+.editor-actions {
+  margin-top: 24px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+
+  &--between {
+    justify-content: space-between;
+  }
+
+  &--top-border {
+    padding-top: 20px;
+    border-top: 1px solid var(--apple-bg-tertiary);
+  }
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.preview-meta-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 12px;
+  padding: 6px 0;
+
+  @media (max-width: 540px) {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+.preview-meta-label {
+  font-size: 0.8125rem;
+  color: var(--apple-text-tertiary);
+}
+
+.preview-meta-val {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--apple-text-primary);
+}
+
+.preview-q-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.preview-q-item {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--apple-bg-tertiary);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.preview-q-title {
+  margin: 0;
+  font-weight: 600;
+  color: var(--apple-text-primary);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preview-type-pill {
+  font-weight: 500;
+}
+
+.preview-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}

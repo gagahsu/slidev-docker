@@ -1,0 +1,209 @@
+<div class="apple-page apple-page--narrow">
+  <a class="apple-back-link" routerLink="/admin">
+    <mat-icon>chevron_left</mat-icon> 返回問卷管理
+  </a>
+
+  <div class="apple-page-header">
+    <div>
+      <p class="apple-eyebrow">問卷設計器</p>
+      <h1 class="apple-title">{{ surveyId() ? '編輯問卷' : '建立新問卷' }}</h1>
+      <p class="apple-subtitle">依照步驟設定問卷基本資訊、設計題目並預覽後儲存發佈。</p>
+    </div>
+  </div>
+
+  <div class="apple-stepper" aria-label="建立問卷步驟">
+    <div class="apple-step" [class.is-active]="activeStep() === 0" [class.is-done]="activeStep() > 0">
+      <span class="apple-step-num">1</span>
+      <span>基本資料</span>
+    </div>
+    <div class="apple-step-divider"></div>
+    <div class="apple-step" [class.is-active]="activeStep() === 1" [class.is-done]="activeStep() > 1">
+      <span class="apple-step-num">2</span>
+      <span>題目設定</span>
+    </div>
+    <div class="apple-step-divider"></div>
+    <div class="apple-step" [class.is-active]="activeStep() === 2">
+      <span class="apple-step-num">3</span>
+      <span>預覽確認</span>
+    </div>
+  </div>
+
+  <form [formGroup]="surveyForm">
+    <!-- STEP 0: 基本資料 -->
+    @if (activeStep() === 0) {
+      <mat-card class="apple-card">
+        <h2 class="editor-section-title">基本資訊與開放期間</h2>
+        <div class="flex flex-col gap-4">
+          <mat-form-field appearance="outline" class="w-full">
+            <mat-label>問卷名稱</mat-label>
+            <input matInput formControlName="title" placeholder="例如：2026 年度使用者滿意度調查">
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="w-full">
+            <mat-label>問卷說明</mat-label>
+            <textarea matInput formControlName="description" rows="4" placeholder="簡短說明此問卷的目的與填寫注意事項"></textarea>
+          </mat-form-field>
+
+          <div class="apple-form-grid-2">
+            <mat-form-field appearance="outline" class="w-full">
+              <mat-label>開始日期</mat-label>
+              <input matInput [matDatepicker]="startPicker" formControlName="startDate" [min]="minDate">
+              <mat-datepicker-toggle matSuffix [for]="startPicker"></mat-datepicker-toggle>
+              <mat-datepicker #startPicker></mat-datepicker>
+              @if (surveyForm.get('startDate')?.hasError('required')) {
+                <mat-error>請選擇開始日期</mat-error>
+              } @else if (surveyForm.get('startDate')?.hasError('beforeToday') || surveyForm.get('startDate')?.hasError('matDatepickerMin')) {
+                <mat-error>開始日期不能小於當日</mat-error>
+              }
+            </mat-form-field>
+
+            <mat-form-field appearance="outline" class="w-full">
+              <mat-label>結束日期</mat-label>
+              <input matInput [matDatepicker]="endPicker" formControlName="endDate" [min]="endMinDate()">
+              <mat-datepicker-toggle matSuffix [for]="endPicker"></mat-datepicker-toggle>
+              <mat-datepicker #endPicker></mat-datepicker>
+              @if (surveyForm.get('endDate')?.hasError('required')) {
+                <mat-error>請選擇結束日期</mat-error>
+              } @else if (surveyForm.get('endDate')?.hasError('beforeToday')) {
+                <mat-error>結束日期不能小於當日</mat-error>
+              } @else if (surveyForm.get('endDate')?.hasError('matDatepickerMin') || surveyForm.get('endDate')?.hasError('endBeforeStart')) {
+                <mat-error>結束日期不能早於開始日期</mat-error>
+              }
+            </mat-form-field>
+          </div>
+        </div>
+
+        <div class="editor-actions">
+          <button mat-raised-button color="primary" type="button" (click)="goToQuestions()">
+            下一步：設定題目 <mat-icon>arrow_forward</mat-icon>
+          </button>
+        </div>
+      </mat-card>
+    }
+
+    <!-- STEP 1: 題目設定 -->
+    @if (activeStep() === 1) {
+      <div formArrayName="questions" class="flex flex-col gap-5">
+        @for (q of questionsArray.controls; track q; let i = $index) {
+          <mat-card [formGroupName]="i" class="apple-card">
+            <div class="question-editor-head">
+              <span class="question-badge">題目 #{{ i + 1 }}</span>
+              <button mat-icon-button type="button" class="btn-delete" (click)="removeQuestion(i)"
+                [disabled]="questionsArray.length === 1" title="刪除此題目">
+                <mat-icon>delete_outline</mat-icon>
+              </button>
+            </div>
+
+            <mat-form-field appearance="outline" class="w-full mb-3">
+              <mat-label>題目標題</mat-label>
+              <input matInput formControlName="title" placeholder="請輸入題目內容（最多 75 字）">
+            </mat-form-field>
+
+            <div class="question-toolbar">
+              <mat-button-toggle-group formControlName="type" (change)="onTypeChange(i)">
+                @for (t of questionTypes; track t.value) {
+                  <mat-button-toggle [value]="t.value">{{ t.label }}</mat-button-toggle>
+                }
+              </mat-button-toggle-group>
+
+              <mat-checkbox formControlName="required">必填題目</mat-checkbox>
+            </div>
+
+            @if (q.get('type')?.value !== 'TEXT') {
+              <div formArrayName="options" class="options-panel">
+                @for (opt of getOptionsArray(i).controls; track opt; let j = $index) {
+                  <div [formGroupName]="j" class="option-row">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="flex-grow">
+                      <mat-label>選項 {{ j + 1 }}</mat-label>
+                      <input matInput formControlName="optionText" placeholder="請輸入選項文字">
+                    </mat-form-field>
+                    <button mat-icon-button type="button" (click)="removeOption(i, j)" title="移除選項">
+                      <mat-icon>close</mat-icon>
+                    </button>
+                  </div>
+                }
+                <div class="mt-2">
+                  <button mat-stroked-button type="button" (click)="addOption(getOptionsArray(i))">
+                    <mat-icon>add</mat-icon> 新增選項
+                  </button>
+                </div>
+              </div>
+            }
+          </mat-card>
+        }
+
+        <button type="button" class="add-question-tile" (click)="addQuestion()">
+          <mat-icon>add_circle_outline</mat-icon>
+          <span>新增一道題目</span>
+        </button>
+      </div>
+
+      <div class="editor-actions editor-actions--between">
+        <button mat-stroked-button type="button" (click)="activeStep.set(0)">
+          <mat-icon>arrow_back</mat-icon> 上一步
+        </button>
+        <button mat-raised-button color="primary" type="button" (click)="goToConfirm()">
+          下一步：預覽確認 <mat-icon>arrow_forward</mat-icon>
+        </button>
+      </div>
+    }
+
+    <!-- STEP 2: 預覽確認 -->
+    @else if (activeStep() === 2) {
+      <mat-card class="apple-card">
+        <h2 class="editor-section-title">確認問卷內容</h2>
+
+        <div class="apple-summary-box mb-6">
+          <div class="preview-meta-row">
+            <span class="preview-meta-label">問卷名稱</span>
+            <span class="preview-meta-val">{{ preview()?.title }}</span>
+          </div>
+          <div class="preview-meta-row">
+            <span class="preview-meta-label">問卷說明</span>
+            <span class="preview-meta-val">{{ preview()?.description || '無說明' }}</span>
+          </div>
+          <div class="preview-meta-row">
+            <span class="preview-meta-label">開放期間</span>
+            <span class="preview-meta-val">{{ preview()?.startDate }} ~ {{ preview()?.endDate }}</span>
+          </div>
+        </div>
+
+        <div class="preview-q-list">
+          @for (q of preview()?.questions; track $index) {
+            <div class="preview-q-item">
+              <p class="preview-q-title">
+                {{ $index + 1 }}. {{ q.title }}
+                <span class="apple-pill apple-pill--draft preview-type-pill">
+                  {{ q.type === 'SINGLE' ? '單選' : q.type === 'MULTI' ? '多選' : '文字' }}
+                </span>
+                @if (q.required) {
+                  <span class="apple-required-mark">*</span>
+                }
+              </p>
+
+              @if (q.type !== 'TEXT') {
+                <div class="preview-options">
+                  @for (opt of q.options; track $index) {
+                    <span class="apple-pill apple-pill--not-started">{{ opt.optionText }}</span>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+        <div class="editor-actions editor-actions--between editor-actions--top-border">
+          <button mat-stroked-button type="button" (click)="activeStep.set(1)">
+            <mat-icon>edit</mat-icon> 返回修改
+          </button>
+          <div class="flex flex-wrap gap-3">
+            <button mat-stroked-button type="button" (click)="onFinalSubmit(false)">僅儲存 (草稿)</button>
+            <button mat-raised-button color="primary" type="button" (click)="onFinalSubmit(true)">
+              <mat-icon>publish</mat-icon> 儲存並發佈
+            </button>
+          </div>
+        </div>
+      </mat-card>
+    }
+  </form>
+</div>

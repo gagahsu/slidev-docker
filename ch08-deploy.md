@@ -87,9 +87,11 @@ Docker Compose 官方文件說明：**「路徑是相對於 compose.yaml 檔案�
 ```bash
 # .env（放在 compose.yaml 同一層）
 MYSQL_ROOT_PASSWORD=rootpw
-MYSQL_PASSWORD=apppw
-SPRING_PROFILES_ACTIVE=prod
-TASKBOARD_VERSION=1.0.0
+DB_USER=survey
+DB_PASSWORD=surveypw
+JWT_SECRET=<openssl rand -base64 64 產生的長字串>
+REGISTRY_USER=myaccount
+APP_VERSION=1.0.0
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
@@ -103,9 +105,48 @@ TASKBOARD_VERSION=1.0.0
 
 為什麼要分開？因為程式碼會進 Git。密碼一旦進了 Git 的歷史紀錄，就算之後刪掉檔案，舊的 commit 裡還是找得到。
 
-範例裡放的，就是前面幾章一直寫死在 compose.yaml 裡的值，資料庫密碼、Spring 的 profile，還有 Image 的版本號。之前為了教學方便直接寫死，這一章我們要把它們全部搬出來。
+範例裡放的，就是前面幾章一直寫死在 compose.yaml 裡的值：資料庫密碼、Docker Hub 帳號，還有 Image 的版本號。之前為了教學方便直接寫死，這一章我們要把它們全部搬出來。
+
+其中 JWT_SECRET 是新面孔，下一頁會專門講。
 
 格式很簡單，一行一個 KEY 等於 VALUE。
+-->
+
+---
+
+# 別忘了 JWT 簽章密鑰：JWT_SECRET
+
+`application.properties` 裡的 `jwt.secret` 是**寫死在原始碼**的 — 任何拿到程式碼（或 Image）的人都能偽造登入 Token。
+
+```properties
+# survey-api/src/main/resources/application.properties（不用改它）
+jwt.secret=vAK3M9YSw2q1eRE1oJs0JAcUsw...   ← 開發用預設值
+```
+
+```bash
+# 產生一組正式環境專用的密鑰（Git Bash / macOS / Linux）
+openssl rand -base64 64 | tr -d '\n'
+```
+
+| 設定 | 環境變數（relaxed binding） | 來源 |
+| --- | --- | --- |
+| `spring.datasource.password` | `SPRING_DATASOURCE_PASSWORD` | `.env` 的 `DB_PASSWORD` |
+| `jwt.secret` | `JWT_SECRET` | `.env` 的 `JWT_SECRET` |
+
+<div class="mt-2 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+💡 跟第一章的 <code>SPRING_DATASOURCE_URL</code> 同一招：<code>JWT_SECRET</code> 自動對應 <code>jwt.secret</code>，優先權高於 properties。換了密鑰，舊的 Token 全部失效，使用者重新登入即可。
+</div>
+
+<!--
+除了資料庫密碼，問卷系統還有一個更容易被忽略的機密：JWT 的簽章密鑰。
+
+打開 application.properties，`jwt.secret` 是直接寫在原始碼裡的。這在 Ch47 開發時沒問題，但要上線就很危險。後端就是用這把鑰匙簽發登入 Token，任何人拿到這把鑰匙，就能自己做出一張「管理員」的 Token，不用密碼就登入後台。而原始碼在 Git 上，Image 推到 Docker Hub，這把鑰匙等於是公開的。
+
+解法一樣不用改程式碼。我們從第一章就在用的 relaxed binding，環境變數 `JWT_SECRET` 會自動對應到 `jwt.secret`，而且優先權比 properties 檔高。所以只要在 .env 放一組新的密鑰，透過 compose.yaml 傳給後端容器就好。
+
+密鑰要夠長夠亂，用 openssl 產生 64 bytes 的隨機值再轉成 Base64。
+
+換了密鑰之後，之前簽發的 Token 都會失效，使用者重新登入一次就好，這也是密鑰外洩時的標準處理方式。
 -->
 
 ---
@@ -118,7 +159,7 @@ TASKBOARD_VERSION=1.0.0
 | `environment`（列表語法）| `- DEBUG=true` | 同上，另一種寫法 |
 | `env_file` | `env_file: "webapp.env"` | 指定外部檔案載入整批變數 |
 | 插值引用 | `- DEBUG=${DEBUG}` | 從 .env 或 shell 讀值代入 |
-| 命令列臨時覆蓋 | `docker compose run -e DEBUG=1 web` | 執行當下才決定的值 |
+| 命令列臨時覆蓋 | `docker compose run -e DEBUG=1 survey-web` | 執行當下才決定的值 |
 
 <!--
 這張表整理了在 compose.yaml 裡設定環境變數的幾種方式，我們挑重點看。
@@ -134,31 +175,65 @@ TASKBOARD_VERSION=1.0.0
 
 # .env 用法 — 範例
 
-把 TaskBoard 的 compose.yaml 改成完全不含密碼的版本：
+把問卷系統的 compose.yaml 改成完全不含密碼的版本（= 課程 repo 的 `example/compose.yaml`）：
 
 ```yaml
 # compose.yaml — 這份可以安心進版控
+name: dynamic-survey
 services:
-  web:
-    image: myaccount/taskboard-web:${TASKBOARD_VERSION}
-    ports: ["8080:80"]
-  api:
-    image: myaccount/taskboard-api:${TASKBOARD_VERSION}
+  survey-api:
+    build: ./survey-api
+    image: ${REGISTRY_USER:-local}/survey-api:${APP_VERSION:-1.0.0}
+    container_name: survey-api
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/taskboard
-      SPRING_DATASOURCE_USERNAME: appuser
-      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD}
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE}
+      SPRING_DATASOURCE_URL: jdbc:mysql://survey-db:3306/dynamic_survey?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: ${DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      SPRING_JPA_SHOW_SQL: "false"
+    ports: ["8081:8080"]
+    networks: [survey-net]
+    depends_on:
+      survey-db: { condition: service_healthy }
+  # survey-web、survey-db → 後兩頁
 ```
 
 <!--
-這一頁把 TaskBoard 的 compose.yaml 改成完全不含密碼的版本。因為比較長，拆成兩頁，這頁先看 web 和 api。
+這一頁把問卷系統的 compose.yaml 改成完全不含密碼的版本，這也就是課程 repo 裡 example 資料夾那份最終版。因為比較長，拆成三頁，這頁先看後端。健康檢查和資源限制先省略，最後一部分再看。
 
 對照第五章那份，差別就是所有敏感的值，都換成了插值。
 
-先看 image 那行，版本號也用了 TASKBOARD_VERSION。要升版或回到舊版，只要改 .env 裡的一行，再執行一次 `docker compose up -d`，compose.yaml 完全不用動。
+先看 image 那行。帳號用 REGISTRY_USER，版本號用 APP_VERSION。冒號減號後面是預設值，.env 沒設定的時候，就用 local 和 1.0.0。要升版或回到舊版，只要改 .env 裡的一行，compose.yaml 完全不用動。
 
-api 的資料庫密碼，則是從 MYSQL_PASSWORD 這個變數讀進來。
+後端的資料庫帳密和 JWT 密鑰，全部從 .env 讀進來。SPRING_JPA_SHOW_SQL 設成 false，正式環境不要把每一句 SQL 都印到 log 裡。
+
+另外後端加入了 survey-net，這就是第六章的自訂網路，後面會宣告它。
+-->
+
+---
+
+# .env 用法 — 範例（前端）
+
+```yaml
+  survey-web:
+    build: ./survey-web
+    image: ${REGISTRY_USER:-local}/survey-web:${APP_VERSION:-1.0.0}
+    container_name: survey-web
+    ports: ["8080:80"]
+    networks: [survey-net]
+    depends_on:
+      survey-api: { condition: service_healthy }
+```
+
+| `.env` 內容 | 展開後的 image |
+| --- | --- |
+| 沒設定 | `local/survey-web:1.0.0` |
+| `REGISTRY_USER=myaccount`、`APP_VERSION=1.2.0` | `myaccount/survey-web:1.2.0` |
+
+<!--
+前端最單純，沒有任何密碼，只有 image 名稱用了插值。
+
+看下面這張表。.env 什麼都沒設定時，套用冒號減號後面的預設值，就是 local 斜線 survey-web 冒號 1.0.0。設定了帳號和版本號，就變成 Docker Hub 上的完整名稱。同一份 compose.yaml，開發機用 local，部署機用 myaccount，完全不用改檔案。
 -->
 
 ---
@@ -166,29 +241,38 @@ api 的資料庫密碼，則是從 MYSQL_PASSWORD 這個變數讀進來。
 # .env 用法 — 範例（續）
 
 ```yaml
-services:
-  # ...（接上頁 web、api）
-  db:
+  survey-db:
     image: mysql:8.4
+    container_name: survey-db
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      MYSQL_DATABASE: taskboard
-      MYSQL_USER: appuser
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
-    volumes: [db-data:/var/lib/mysql]
+      MYSQL_DATABASE: dynamic_survey
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - survey-db-data:/var/lib/mysql
+    ports: ["127.0.0.1:3307:3306"]
+    networks: [survey-net]
+
+networks:
+  survey-net:
+    name: survey-net
 
 volumes:
-  db-data:
+  survey-db-data:
+    name: survey-db-data
 ```
 
 <!--
-接著看 db。root 密碼和應用帳號的密碼，也都換成了插值。
+接著看資料庫。root 密碼、應用帳號和密碼，也都換成了插值。注意 DB_USER 和 DB_PASSWORD 同時給了資料庫和後端兩邊用，同一個值只寫一次，就不會發生兩邊對不上的問題。
+
+最下面宣告了第六章的 survey-net 和第七章的 survey-db-data，都用 name 固定名稱。前面八章學的東西，全部收進這一份檔案裡了。
 
 Compose 會自動讀取同一層目錄的 .env，把這些佔位符換成實際的值。所以這份 compose.yaml 完全不含密碼，可以放心 commit 進 Git，給任何人看。
 
-這裡有一個最多人搞混的地方。.env 裡的變數，是用來替換 Compose 檔案本身的文字，不會自動變成容器裡的環境變數。api 拿得到密碼，是因為我們在 environment 裡明確寫了 SPRING_DATASOURCE_PASSWORD 引用它。只寫在 .env、沒有在 environment 引用的變數，容器裡是看不到的。
+這裡有一個最多人搞混的地方。.env 裡的變數，是用來替換 Compose 檔案本身的文字，不會自動變成容器裡的環境變數。後端拿得到密碼，是因為我們在 environment 裡明確寫了 SPRING_DATASOURCE_PASSWORD 引用它。只寫在 .env、沒有在 environment 引用的變數，容器裡是看不到的。
 
-啟動之後，用 `docker compose exec api env` 搭配 grep，就能確認密碼確實被注入了容器。
+啟動之後，用 `docker compose exec survey-api env` 搭配 grep，就能確認密碼確實被注入了容器。
 -->
 
 ---
@@ -200,16 +284,16 @@ Docker Compose 官方最佳實踐明確提到：**「Be cautious about including
 ```bash
 # .gitignore
 .env
-*.env.local
-taskboard-api/src/main/resources/application-local.yml
 ```
 
 ```bash
 # .env.example — 這份要進版控，只寫欄位不寫真值
-MYSQL_ROOT_PASSWORD=
-MYSQL_PASSWORD=
-SPRING_PROFILES_ACTIVE=prod
-TASKBOARD_VERSION=1.0.0
+MYSQL_ROOT_PASSWORD=change-me-root
+DB_USER=survey
+DB_PASSWORD=change-me
+JWT_SECRET=change-me-to-a-long-random-base64-string
+REGISTRY_USER=local
+APP_VERSION=1.0.0
 ```
 
 <div class="mt-4 p-3 bg-red-50 border-l-4 border-red-400 text-gray-700 text-sm text-left">
@@ -252,7 +336,7 @@ class: flex flex-col justify-center items-center text-center
 「Tag（標籤）」是幫 image 每一個版本貼上可辨識名字的機制，格式為 `NAME[:TAG]`，例如 `my-app:1.2.0`。Docker 官方建構最佳實踐提醒：**tag 是「可變的」（mutable）**——同一個 tag 隨時可能被覆蓋成不同內容的 image，這也是版本策略重要的原因。
 
 ```bash
-docker image tag taskboard-api:latest taskboard-api:1.2.0
+docker image tag survey-api:latest survey-api:1.2.0
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
@@ -300,16 +384,16 @@ docker image tag taskboard-api:latest taskboard-api:1.2.0
 用語意化版號（Semantic Versioning，`主版本.次版本.修訂版本`）搭配環境標記：
 
 ```bash
-# 修好任務刪除的 bug，只加修訂版本
-docker build -t taskboard-api:1.2.1 ./taskboard-api
+# 修好問卷統計圖表的 bug，只加修訂版本
+docker build -t survey-api:1.2.1 ./survey-api
 
-# 新增「任務標籤」功能，加次版本
-docker build -t taskboard-api:1.3.0 ./taskboard-api
+# 新增「問卷匯出 Excel」功能，加次版本
+docker build -t survey-api:1.3.0 ./survey-api
 
 # 同時打上多個 tag：版本號 + git commit hash + 環境
-docker build -t taskboard-api:1.3.0 \
-  -t taskboard-api:$(git rev-parse --short HEAD) \
-  -t taskboard-api:staging ./taskboard-api
+docker build -t survey-api:1.3.0 \
+  -t survey-api:$(git rev-parse --short HEAD) \
+  -t survey-api:staging ./survey-api
 ```
 
 更保險的做法：搭配 digest（映像的內容雜湊值）鎖定版本，即使 tag 被覆蓋也不受影響：
@@ -352,8 +436,8 @@ class: flex flex-col justify-center items-center text-center
 | 概念 | 說明 |
 | --- | --- |
 | Registry | 存放 image 的伺服器服務，例如 Docker Hub |
-| Repository | Registry 裡的一個專案空間，例如 `myaccount/taskboard-api` |
-| Tag | Repository 底下的具體版本，例如 `myaccount/taskboard-api:1.2.0` |
+| Repository | Registry 裡的一個專案空間，例如 `myaccount/survey-api` |
+| Tag | Repository 底下的具體版本，例如 `myaccount/survey-api:1.2.0` |
 | Public repository | 任何人都能 pull，數量不限 |
 | Private repository | 需要權限才能存取，適合內部專案 |
 
@@ -362,7 +446,7 @@ class: flex flex-col justify-center items-center text-center
 
 「Registry 是集中存放、管理、分享 Docker image 的地方。」我們把做好的 Image 放進去，同事的電腦或正式伺服器，就能直接拉下來用。
 
-表格裡三個名詞容易搞混，可以想成倉庫、貨架和批號。Registry 是整個倉庫服務，像 Docker Hub。Repository 是倉庫裡的一個貨架，例如 `myaccount/taskboard-api`。Tag 則是貨架上具體的那一批貨，也就是版本。
+表格裡三個名詞容易搞混，可以想成倉庫、貨架和批號。Registry 是整個倉庫服務，像 Docker Hub。Repository 是倉庫裡的一個貨架，例如 `myaccount/survey-api`。Tag 則是貨架上具體的那一批貨，也就是版本。
 
 要注意，public repository 任何人都能拉。還沒公開的專案，或含有機密資訊的 Image，不要推到公開的地方。
 -->
@@ -374,53 +458,53 @@ class: flex flex-col justify-center items-center text-center
 | 步驟 | 指令 | 說明 |
 | --- | --- | --- |
 | 1. 登入 | `docker login [REGISTRY_URL]` | 驗證帳號權限，Docker Hub 可省略網址 |
-| 2. 建置 | `docker build -t taskboard-api:1.2.0 ./taskboard-api` | 依 Dockerfile 組出 image |
-| 3. 標記 | `docker image tag taskboard-api:1.2.0 myaccount/taskboard-api:1.2.0` | 加上 registry/使用者前綴 |
-| 4. 推送 | `docker image push myaccount/taskboard-api:1.2.0` | 上傳到 Registry |
-| 5. 驗證 | `docker pull myaccount/taskboard-api:1.2.0` | 從部署伺服器測試拉取 |
+| 2. 建置 | `docker build -t survey-api:1.2.0 ./survey-api` | 依 Dockerfile 組出 image |
+| 3. 標記 | `docker image tag survey-api:1.2.0 myaccount/survey-api:1.2.0` | 加上 registry/使用者前綴 |
+| 4. 推送 | `docker image push myaccount/survey-api:1.2.0` | 上傳到 Registry |
+| 5. 驗證 | `docker pull myaccount/survey-api:1.2.0` | 從部署伺服器測試拉取 |
 
 <!--
 這張表把「從自己的電腦，到讓別人拉得到」拆成五個步驟。
 
 第一步登入，向 Registry 證明我們的身分。第二步 build，照 Dockerfile 組出 Image。
 
-第三步很多新手會漏掉。推送之前，要把 Image 標記成包含帳號的完整名稱。只用 `taskboard-api` 的話，會被當成要推到官方的命名空間，直接被拒絕。
+第三步很多新手會漏掉。推送之前，要把 Image 標記成包含帳號的完整名稱。只用 `survey-api` 的話，會被當成要推到官方的命名空間，直接被拒絕。
 
 第四步才是真正上傳。第五步是驗證，最好換一台機器，或先刪掉本機的 Image，重新拉一次，確認別人真的拉得到、拉得對。
 
-順帶一提，TaskBoard 只需要推 api 和 web 兩個 Image。資料庫直接用官方的 `mysql:8.4`，這也是一個實務原則，能用官方 Image 就不要自己包。
+順帶一提，問卷系統只需要推 survey-api 和 survey-web 兩個 Image。資料庫直接用官方的 `mysql:8.4`，這也是一個實務原則，能用官方 Image 就不要自己包。
 -->
 
 ---
 
 # Build → Tag → Push — 範例
 
-TaskBoard 發布 1.2.0 版的完整流程：
+問卷系統發布 1.2.0 版的完整流程：
 
 ```bash
 # 1. 登入 Docker Hub
 docker login
-
 # 2. 建置兩個服務的 image
-docker build -t taskboard-api:1.2.0 ./taskboard-api
-docker build -t taskboard-web:1.2.0 ./taskboard-web
-
+docker build -t survey-api:1.2.0 ./survey-api
+docker build -t survey-web:1.2.0 ./survey-web
 # 3. 標記成含帳號的完整名稱
-docker image tag taskboard-api:1.2.0 myaccount/taskboard-api:1.2.0
-docker image tag taskboard-api:1.2.0 myaccount/taskboard-api:latest
-docker image tag taskboard-web:1.2.0 myaccount/taskboard-web:1.2.0
-
+docker image tag survey-api:1.2.0 myaccount/survey-api:1.2.0
+docker image tag survey-api:1.2.0 myaccount/survey-api:latest
+docker image tag survey-web:1.2.0 myaccount/survey-web:1.2.0
 # 4. 推送
-docker image push --all-tags myaccount/taskboard-api
-docker image push myaccount/taskboard-web:1.2.0
-
+docker image push --all-tags myaccount/survey-api
+docker image push myaccount/survey-web:1.2.0
 # 5. 在部署伺服器上：改 .env 的版本號後拉新版重啟
-#    TASKBOARD_VERSION=1.2.0
+#    APP_VERSION=1.2.0
 docker compose pull && docker compose up -d
 ```
 
+<div class="mt-2 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+💡 <b>捷徑：</b> 因為 compose.yaml 的 image 寫成 <code>${REGISTRY_USER}/survey-api:${APP_VERSION}</code>，在 .env 設好 <code>REGISTRY_USER=myaccount</code> 後，<code>docker compose build && docker compose push</code> 就等於步驟 2～4。
+</div>
+
 <!--
-這一頁把五個步驟實際走一次，這就是 TaskBoard 上線的樣子。
+這一頁把五個步驟實際走一次，這就是問卷系統上線的樣子。
 
 第三步同時打了 1.2.0 和 latest。版本號用來精準追蹤，latest 方便沒指定版本時拉取。但正式環境的 compose.yaml，一定要明確寫版本號。
 
@@ -429,6 +513,8 @@ docker compose pull && docker compose up -d
 第五步是把前面所有東西串起來的地方。部署伺服器上不需要原始碼、不需要 JDK、也不需要 Node，只要有 Docker、一份 compose.yaml 和一份 .env。要升版，就改 .env 的版本號，再執行 pull 和 up 兩個指令，Compose 會自動重建有變動的服務。
 
 回到上一版也一樣簡單，把版本號改回去，同樣兩行指令，三十秒就完成。這就是堅持打版本 tag 的回報。
+
+下面的捷徑框也值得一提。我們的 compose.yaml 把帳號和版本號都寫進 image 名稱，所以 compose build 出來的 Image，名字直接就是 myaccount 斜線 survey-api 冒號版本號，不用再手動 tag，compose push 就能一次推兩個。
 -->
 
 ---
@@ -463,22 +549,27 @@ docker compose pull && docker compose up -d
 # 正式環境加固：健康檢查與資源限制
 
 ```yaml
-services:
-  api:
-    image: myaccount/taskboard-api:${TASKBOARD_VERSION}
-    restart: unless-stopped              # 掛掉自動重啟，主機重開也會自己起來
-    healthcheck:                         # 用 Actuator 判斷「活著」
-      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
-      interval: 30s
-      timeout: 3s
-      retries: 3
-      start_period: 40s                  # 給 Spring Boot 啟動的寬限時間
+  survey-api:
+    # ...（接前面的設定）
+    healthcheck:                         # 第五章加的 Actuator
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s                  # 給 Spring Boot 啟動的寬限時間
     deploy:
       resources:
-        limits:   { cpus: "1.0", memory: 1g }    # 上限：不准吃垮主機
-        reservations: { memory: 512m }           # 保留：至少要有這麼多
-    environment:
-      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75"   # JVM 依容器記憶體上限調整堆積
+        limits: { cpus: "1.0", memory: 768M }   # 上限：不准吃垮主機
+    restart: unless-stopped              # 掛掉自動重啟，主機重開也會自己起來
+
+  survey-web:
+    # ...
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ > /dev/null || exit 1"]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 128M }   # nginx 只服務靜態檔，給很少就夠
+    restart: unless-stopped
 ```
 
 <!--
@@ -486,32 +577,32 @@ services:
 
 第一是 restart。容器因為錯誤停掉，Docker 會自動重啟，主機重開機也會自己起來。unless-stopped 的意思是除非我們手動 stop，否則一直重啟。
 
-第二是 healthcheck，用 Spring Boot Actuator 的 health 端點判斷服務是否正常。Java 程式還在跑，但資料庫連線池已經滿了，這種情況只有健康檢查抓得到。注意 start_period，Spring Boot 啟動要二三十秒，沒有寬限期，它會在啟動途中就被判定為不健康。
+第二是 healthcheck，第五章我們已經加過了，用 Spring Boot Actuator 的 health 端點判斷服務是否正常。前端也有一個，用 wget 打首頁，確認 nginx 有在回應。Java 程式還在跑，但資料庫連線池已經滿了，這種情況只有健康檢查抓得到。注意 start_period，Spring Boot 啟動要二三十秒，沒有寬限期，它會在啟動途中就被判定為不健康。
 
-第三是資源限制。JVM 預設會依照整台主機的記憶體決定能用多少。萬一 API 有記憶體洩漏，可能把整台機器連同資料庫一起拖垮。設了 1g 的上限，超過時只有這個容器被停掉，其他服務不受影響。
+第三是資源限制。JVM 預設會依照整台主機的記憶體決定能用多少。萬一 API 有記憶體洩漏，可能把整台機器連同資料庫一起拖垮。後端設了 768MB 的上限，超過時只有這個容器被停掉，其他服務不受影響。前端的 nginx 只負責送靜態檔和轉發請求，128MB 綽綽有餘。用 `docker stats` 可以即時看到每個容器實際用了多少。
 
-最後一行是 Java 專屬的配套，讓 JVM 堆積最多只用容器上限的 75%。沒設的話，可能還沒觸發垃圾回收，就先被 Docker 強制停掉，只留下 Exit Code 137，很難追查。
+補充一個 Java 專屬的知識。Java 21 的 JVM 會自動讀取容器的記憶體上限，預設堆積只用四分之一。如果想讓它用多一點，可以加環境變數 `JAVA_TOOL_OPTIONS`，例如 `-XX:MaxRAMPercentage=75`。容器被記憶體上限強制停掉時，只會留下 Exit Code 137，看到這個數字，就先懷疑記憶體。
 -->
 
 ---
 layout: default
 ---
 
-# 練習 1：把 TaskBoard 的密碼從版控裡趕出去
+# 練習 1：把問卷系統的密碼從版控裡趕出去
 ### 任務說明
 
-拿出第五章那份 `compose.yaml`，裡面 `rootpw`、`apppw` 都是明文寫死的。請完成：
+拿出第五章那份 `compose.yaml`，裡面 `rootpw`、`surveypw` 都是明文寫死的。請完成：
 
-1. 建立 `.env`，把 `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`TASKBOARD_VERSION` 移進去
+1. 建立 `.env`，放入 `MYSQL_ROOT_PASSWORD`、`DB_USER`、`DB_PASSWORD`、`JWT_SECRET`（用 openssl 產生）、`REGISTRY_USER`、`APP_VERSION`
 2. 改寫 `compose.yaml`，全部改用 `${}` 插值，確保檔案裡**看不到任何一個明文密碼**
 3. 把 `.env` 加進 `.gitignore`，並建立可進版控的 `.env.example`
-4. 幫 `taskboard-api` 與 `taskboard-web` 補上語意化版號 tag `1.0.0`
-5. 驗證：`docker compose up -d` 之後，用 `docker compose exec api env | grep SPRING` 確認密碼真的有被注入容器
+4. 加上第五章的兩個 healthcheck、本章的資源限制與 `restart: unless-stopped`，改用 `survey-net` 網路
+5. 驗證：`docker compose up -d --build` 之後，用 `docker compose exec survey-api env | grep -E "SPRING|JWT"` 確認密碼與密鑰真的有被注入容器
 
 <!--
-接下來是練習一，把 TaskBoard 的密碼從版控裡趕出去。
+接下來是練習一，把問卷系統的密碼從版控裡趕出去。
 
-拿出第五章那份 compose.yaml，把密碼和版本號移到 .env，compose.yaml 全部改用插值。再把 .env 加進 .gitignore，並建立 `.env.example`。最後用 exec 驗證密碼真的有被注入容器。
+拿出第五章那份 compose.yaml，把密碼、JWT 密鑰和版本號移到 .env，compose.yaml 全部改用插值，順便把這一章的加固設定都加上去。再把 .env 加進 .gitignore，並建立 `.env.example`。最後用 exec 驗證密碼真的有被注入容器。
 
 請大家先想一個問題：如果 Compose 找不到某個變數，會發生什麼事？它會報錯，還是默默代入其他值？
 
@@ -529,24 +620,26 @@ layout: default
 ```bash
 # .env（不進版控）
 MYSQL_ROOT_PASSWORD=rootpw
-MYSQL_PASSWORD=apppw
-TASKBOARD_VERSION=1.0.0
+DB_USER=survey
+DB_PASSWORD=surveypw
+JWT_SECRET=（貼上 openssl rand -base64 64 的結果）
+REGISTRY_USER=myaccount
+APP_VERSION=1.0.0
 ```
 
 ```yaml
-# compose.yaml 片段
-  db:
-    image: mysql:8.4
+# compose.yaml 片段（完整版見 example/compose.yaml）
+  survey-api:
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
 ```
 
 ```bash
 echo ".env" >> .gitignore
-docker image tag taskboard-api:latest taskboard-api:1.0.0
 docker compose config          # 展開後檢查變數有沒有正確代入
-docker compose exec api env | grep SPRING
+docker compose up -d --build
+docker compose exec survey-api env | grep -E "SPRING|JWT"
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
@@ -561,26 +654,28 @@ docker compose exec api env | grep SPRING
 這裡特別推薦 `docker compose config` 這個指令。它會把所有插值展開後印出來，變數有沒有讀到、讀到什麼值，一目了然。不過也因為它會印出明文密碼，不要在共用螢幕或錄影的場合使用。
 
 另一個要注意的坑是，如果 .env 之前已經 commit 過，光是加進 .gitignore 沒有用，舊的 commit 裡還找得到。最正確的做法是直接把那組密碼換掉，因為它已經外洩了。
+
+還有一個第七章講過的坑：如果 survey-db-data 這個 Volume 已經初始化過，現在才改 .env 裡的資料庫密碼，MySQL 不會跟著改，後端就會因為密碼錯誤連不上。練習時請沿用原本的 surveypw，或是先備份再刪掉 Volume 重來。
 -->
 
 ---
 layout: default
 ---
 
-# 練習 2：完整發布 TaskBoard 到 Registry
+# 練習 2：完整發布問卷系統到 Registry
 ### 任務說明
 
-把 TaskBoard 1.0.0 版發布出去，並模擬部署伺服器拉取。
+把問卷系統 1.0.0 版發布出去，並模擬部署伺服器拉取。
 
 1. 登入 Docker Hub
-2. 建置 `taskboard-api` 與 `taskboard-web` 的 1.0.0 版 image
+2. 建置 `survey-api` 與 `survey-web` 的 1.0.0 版 image
 3. 標記成含帳號的完整名稱（版本號 + `latest` + git commit hash 三種 tag）
 4. 推送到 Registry
 5. 模擬部署伺服器：刪掉本機 image 後重新 `pull`，用只有 `compose.yaml` + `.env` 的方式啟動整套
 6. **想一想**：正式環境發現 1.0.0 有嚴重 bug，要在三十秒內回到 0.9.0，你要改哪裡、打哪兩個指令？
 
 <!--
-練習二是整個課程的收尾題，把 TaskBoard 1.0.0 版完整發布出去。
+練習二把問卷系統 1.0.0 版完整發布出去。
 
 任務是登入、建構兩個 Image、打上版本號、latest 和 commit hash 三種 tag，推送到 Registry。第五步請大家真的把本機的 Image 刪掉，再重新拉取，只用 compose.yaml 和 .env 啟動整套。因為這才是部署伺服器的真實狀態，沒有原始碼，只有 Docker 和兩個設定檔。
 
@@ -600,27 +695,27 @@ layout: default
 ```bash
 # 1-2. 登入並建置
 docker login
-docker build -t taskboard-api:1.0.0 ./taskboard-api
-docker build -t taskboard-web:1.0.0 ./taskboard-web
+docker build -t survey-api:1.0.0 ./survey-api
+docker build -t survey-web:1.0.0 ./survey-web
 
 # 3. 三種 tag
 GIT_SHA=$(git rev-parse --short HEAD)
-docker image tag taskboard-api:1.0.0 myaccount/taskboard-api:1.0.0
-docker image tag taskboard-api:1.0.0 myaccount/taskboard-api:latest
-docker image tag taskboard-api:1.0.0 myaccount/taskboard-api:$GIT_SHA
+docker image tag survey-api:1.0.0 myaccount/survey-api:1.0.0
+docker image tag survey-api:1.0.0 myaccount/survey-api:latest
+docker image tag survey-api:1.0.0 myaccount/survey-api:$GIT_SHA
 
 # 4. 推送
-docker image push --all-tags myaccount/taskboard-api
-docker image push --all-tags myaccount/taskboard-web
+docker image push --all-tags myaccount/survey-api
+docker image push --all-tags myaccount/survey-web
 
 # 5. 模擬部署機：清乾淨再拉
 docker compose down
-docker rmi myaccount/taskboard-api:1.0.0 myaccount/taskboard-web:1.0.0
+docker rmi myaccount/survey-api:1.0.0 myaccount/survey-web:1.0.0
 docker compose pull && docker compose up -d
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-⚠️ <b>第 6 題答案：</b> 改 <code>.env</code> 的 <code>TASKBOARD_VERSION=0.9.0</code>，然後
+⚠️ <b>第 6 題答案：</b> 改 <code>.env</code> 的 <code>APP_VERSION=0.9.0</code>，然後
 <code>docker compose pull && docker compose up -d</code> — 這就是版本 tag 存在的全部意義。
 </div>
 
@@ -629,9 +724,80 @@ docker compose pull && docker compose up -d
 
 第五步的驗證非常重要。很多人推送完就以為結束了，但沒有實際拉取過，就不知道部署機是不是真的拿得到、拿到的是不是預期的版本。
 
-回答第六題。把 .env 的 TASKBOARD_VERSION 改成 0.9.0，然後執行 pull 和 up 兩個指令，三十秒就回到上一版。出事時能快速回到上一個好的版本，就是我們堅持打版本 tag、不依賴 latest 的全部理由。
+回答第六題。把 .env 的 APP_VERSION 改成 0.9.0，然後執行 pull 和 up 兩個指令，三十秒就回到上一版。出事時能快速回到上一個好的版本，就是我們堅持打版本 tag、不依賴 latest 的全部理由。
 
-回頭看，第一章我們只用 docker run 起了一個 MySQL。到了第八章，TaskBoard 已經有一套版本化、密碼不進版控、可以快速回滾的完整部署流程。
+回頭看，第一章我們只用 docker run 起了一個 MySQL。到了第八章，問卷系統已經有一套版本化、密碼不進版控、可以快速回滾的完整部署流程。
+-->
+
+---
+layout: section
+class: flex flex-col justify-center items-center text-center
+---
+
+# 🎯 課程終點驗收
+
+<!--
+最後，我們來做整門課的終點驗收。還記得第一章說的嗎？上完第八章，要能用一行指令跑起整套問卷系統。現在就來驗收。
+-->
+
+---
+
+# 終點驗收：一行指令，起整套問卷系統
+
+```bash
+cd dynamic-survey-docker          # compose.yaml + .env + survey-api/ + survey-web/
+docker compose up -d --build      # ← 就這一行
+docker compose ps                 # 三個服務都要 (healthy)
+```
+
+| # | 驗收項目 | 怎麼確認 |
+| --- | --- | --- |
+| 1 | 三個服務都健康 | `docker compose ps` 全部 `(healthy)` |
+| 2 | 註冊 → 建問卷 → 發布 | `localhost:8080` 註冊（自動是 ADMIN），後台建問卷並發布 |
+| 3 | 填問卷 → 看統計 | 無痕視窗（另一個使用者）填寫送出，回後台看統計圖表 |
+| 4 | 資料持久 | `docker compose down` → `up -d` → 問卷與作答都還在 |
+| 5 | 機密不進版控 | `git status` 看不到 `.env`；`compose.yaml` 沒有明文密碼 |
+
+<!--
+這就是終點。進到放 compose.yaml 的資料夾，打 `docker compose up -d --build`，就這一行。
+
+等一兩分鐘，用 ps 確認三個服務都是 healthy。接著照著表格一項一項驗收。
+
+第二、第三項，是把問卷系統完整用一遍：註冊、建問卷、發布、換一個使用者填寫、回後台看統計。這幾步會用到前面每一章的成果：前端的相對路徑和 nginx 反向代理，讓登入的 POST 不會被擋；survey-net 讓三個容器用名字找到彼此；健康檢查讓啟動順序正確。
+
+填問卷建議用無痕視窗，模擬另一個使用者。作答過程會用到 Session，因為我們是同源架構，cookie 自然帶得上，這也是第六章同源設計的好處。
+
+第四項驗證第七章的 Volume，第五項驗證這一章的 .env。
+
+五項全部打勾，恭喜大家，問卷系統已經完全容器化了。
+
+【講師】這頁建議實際 demo 一次，從 docker compose down -v 的乾淨狀態開始，讓學生看到從零到能用只要一行指令。
+-->
+
+---
+
+# 終點回顧：為了容器化，我們改了什麼？
+
+| # | 修改 | 為什麼 | 章 |
+| --- | --- | --- | --- |
+| 1 | 前端 API 網址改相對路徑 `/api` | 瀏覽器的 localhost 是使用者電腦；nginx 轉發 → 同源 | Ch4 |
+| 2 | 新增 `proxy.conf.json` | 本機 `ng serve` 開發照樣打得到 8080 | Ch4 |
+| 3 | `build.gradle` 加 actuator | 提供 `/actuator/health` 給 healthcheck | Ch5 |
+| — | `application.properties` **不改** | 環境變數覆蓋 `SPRING_DATASOURCE_*`、`JWT_SECRET` | Ch1 起 |
+| — | `SecurityConfig` CORS **不改** | 同源不觸發 CORS；nginx 用 `$http_host` | Ch6 |
+
+<div class="mt-2 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+💡 <b>程式碼只改三處，其他全靠 Docker 設定</b> — 同一份程式碼，開發、測試、正式環境只差一份 <code>.env</code>。
+</div>
+
+<!--
+最後回頭看一下，為了把問卷系統容器化，我們到底改了多少程式碼？
+
+答案是三處。第四章把前端的 API 網址改成相對路徑，加上開發用的 proxy 設定。第五章在 build.gradle 加了一行 actuator。就這樣。
+
+另外有兩個「刻意不改」的地方同樣重要。application.properties 一個字都沒動，資料庫連線和 JWT 密鑰都用環境變數覆蓋。SecurityConfig 的 CORS 設定也沒動，因為同源架構根本不會觸發 CORS，只要 nginx 的 Host 用 `$http_host`。
+
+程式碼只改三處，其他全部靠 Docker 的設定完成。這就是設定與程式分離的威力，同一份程式碼，在任何環境都能跑，差別只在那一份 .env。
 -->
 
 ---
@@ -665,7 +831,7 @@ layout: default
 <!--
 最後，我們把八章串起來回顧一次。
 
-第一章，我們知道 Container 比 VM 更輕量。第二章，Image 是模板，Container 是實例。第三章學會 run、exec、logs 這些基本功。第四章用 Dockerfile 把組 Image 的過程寫成腳本。第五章用 Compose 一次啟動多個服務。第六章用自訂網路讓容器用名字溝通。第七章用 Volume 讓資料活得比容器久。這一章，則用 .env、版本 tag 和 Registry，把 TaskBoard 正式送出去。
+第一章，我們知道 Container 比 VM 更輕量。第二章，Image 是模板，Container 是實例。第三章學會 run、exec、logs 這些基本功。第四章用 Dockerfile 把組 Image 的過程寫成腳本。第五章用 Compose 一次啟動多個服務。第六章用自訂網路讓容器用名字溝通。第七章用 Volume 讓資料活得比容器久。這一章，則用 .env、版本 tag 和 Registry，把問卷系統正式送出去。
 
 這八章其實是一條完整的路徑，從認識容器，到能獨立把一個專案部署上線。
 -->
@@ -699,7 +865,7 @@ layout: end
 有任何問題嗎？
 
 <!--
-這門 Docker 課程到這裡就全部結束了。我們從「在我電腦上可以跑」出發，一路把 TaskBoard 變成在任何裝了 Docker 的機器上都能跑的專案。
+這門 Docker 課程到這裡就全部結束了。我們從「在我電腦上可以跑」出發，一路把自己在 Ch47 寫的問卷系統，變成在任何裝了 Docker 的機器上，一行指令就能跑起來的專案。
 
 謝謝大家這八章的參與，祝大家在之後的專案裡，都能用上這些容器化的技能。
 

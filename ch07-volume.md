@@ -44,9 +44,9 @@ style: |
 <!--
 歡迎來到第七章，Volume 資料持久化。
 
-還記得第三章練習二留下的問題嗎？我們在 taskboard-db 裡建了一張表、塞了一筆資料，然後問：容器刪掉重建之後，資料還在嗎？答案是全部消失。
+還記得第三章練習二留下的問題嗎？我們在 survey-db 裡註冊了帳號、建了問卷，然後問：容器刪掉重建之後，資料還在嗎？答案是全部消失。
 
-這一章就要解決這個問題。我們會學三種讓資料活得比容器久的方式，Volume、Bind Mount 和 tmpfs，也會實際做一次資料庫的備份與還原。學完之後，TaskBoard 的資料就不會再因為刪掉容器而消失。
+這一章就要解決這個問題。我們會學三種讓資料活得比容器久的方式，Volume、Bind Mount 和 tmpfs，也會實際做一次資料庫的備份與還原。學完之後，問卷系統的帳號和問卷就不會再因為刪掉容器而消失。
 -->
 
 ---
@@ -86,18 +86,18 @@ layout: default
 
 「容器預設是無狀態（stateless）的，容器內的檔案系統會隨著容器一起被刪除。」
 
-- `docker rm taskboard-db` 刪掉容器，裡面 `task` 表的所有任務資料也一起消失
+- `docker rm survey-db` 刪掉容器，裡面所有帳號、問卷、作答紀錄也一起消失
 - 開發測試環境影響不大，正式環境的重要資料一旦跟容器綁在一起就是災難
 - Docker 提供三種方式讓資料「活得比容器久」：Volume、Bind Mount、tmpfs
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-⚠️ <b>還記得第三章練習 2 的伏筆嗎？</b> 我們在 <code>taskboard-db</code> 裡手動建了 task 表、塞了一筆資料。這一章就是要回答那個問題：容器刪掉重建之後，那筆資料還在嗎？
+⚠️ <b>還記得第三章練習 2 的伏筆嗎？</b> 我們在 <code>survey-db</code> 裡註冊了帳號、建了一份問卷。這一章就是要回答那個問題：容器刪掉重建之後，問卷還在嗎？
 </div>
 
 <!--
 「容器預設是無狀態的，容器內的檔案系統會隨著容器一起被刪除。」
 
-`docker rm taskboard-db` 一下去，task 表裡的所有任務也跟著消失，而且沒有垃圾桶可以復原。開發環境還好，正式環境的重要資料如果跟容器綁在一起，就是災難。
+`docker rm survey-db` 一下去，所有帳號、問卷和作答紀錄也跟著消失，而且沒有垃圾桶可以復原。開發環境還好，正式環境的重要資料如果跟容器綁在一起，就是災難。
 
 我們可以把容器想成一間臨時搭建的房子，說拆就拆。貴重物品如果都放在房子裡，房子一拆，東西就跟著沒了。
 
@@ -115,10 +115,10 @@ layout: default
 容器刪除後，Volume 資料依然保留，可掛載給新容器繼續使用。
 
 ```bash
-docker volume create taskboard-db-data
-docker run -d --name taskboard-db \
-  -v taskboard-db-data:/var/lib/mysql \
-  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=taskboard mysql:8.4
+docker volume create survey-db-data
+docker run -d --name survey-db \
+  -v survey-db-data:/var/lib/mysql \
+  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=dynamic_survey mysql:8.4
 ```
 
 Volume 的資料由 Docker 全權管理，我們不需要知道它實際存在 host 的哪個路徑，只需要透過 `docker volume` 指令來操作。
@@ -130,7 +130,7 @@ Volume 的資料由 Docker 全權管理，我們不需要知道它實際存在 h
 
 延續房子的比喻，Volume 就像我們額外租的外部倉庫。房子拆了，倉庫還在。重新蓋一間房子，照樣可以把倉庫接回去用。
 
-範例先建立 taskboard-db-data，再掛到容器的 `/var/lib/mysql`。這是 MySQL 存放所有資料檔的目錄，也是 MySQL 容器唯一需要保存的地方。之後就算容器被刪除，重新 run 一個新容器掛上同一個 Volume，所有任務資料都會原封不動回來。
+範例先建立 survey-db-data，再掛到容器的 `/var/lib/mysql`。這是 MySQL 存放所有資料檔的目錄，也是 MySQL 容器唯一需要保存的地方。之後就算容器被刪除，重新 run 一個新容器掛上同一個 Volume，所有帳號和問卷都會原封不動回來。
 
 Volume 由 Docker 全權管理，我們不需要知道它實際存在主機的哪個路徑，用 docker volume 指令操作就好。這點跟下一頁的 Bind Mount 完全不同。
 -->
@@ -146,18 +146,16 @@ layout: default
 掛載的是 host 上原本就存在的路徑，容器刪除不影響 host 端資料。
 
 ```bash
-# 把本機的 SQL 初始化腳本掛進 MySQL 的 init 目錄（唯讀）
-docker run -d --name taskboard-db \
-  --mount type=bind,source="$(pwd)"/db/init.sql,target=/docker-entrypoint-initdb.d/init.sql,readonly \
-  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=taskboard mysql:8.4
+# 把本機的 nginx.conf 掛進 survey-web（唯讀）：改設定不用重新 build Image
+docker run -d --name survey-web --network survey-net -p 8080:80 \
+  --mount type=bind,source="$(pwd)"/survey-web/nginx.conf,target=/etc/nginx/conf.d/default.conf,readonly \
+  survey-web:1.0.0
 
-# 把 Spring Boot 的 log 目錄掛出來，用本機編輯器直接看
-docker run -d --name taskboard-api \
-  --mount type=bind,source="$(pwd)"/logs,target=/app/logs \
-  taskboard-api:1.0.0
+# 改完 nginx.conf 後，讓 nginx 重新讀設定
+docker exec survey-web nginx -s reload
 ```
 
-常見情境：掛設定檔、掛初始化腳本、把容器內的 log 撈到本機看。
+常見情境：掛設定檔、開發時掛原始碼、把容器內的檔案撈到本機看。
 
 <!--
 第二種是 Bind Mount。
@@ -166,9 +164,11 @@ docker run -d --name taskboard-api \
 
 用比喻來說，Bind Mount 就像把自己家裡的書櫃，暫時搬進容器這個房間給它用。容器怎麼重建刪除，書櫃始終是我們家的東西。
 
-第一個範例很實用。MySQL 官方 Image 有個約定，放在 `/docker-entrypoint-initdb.d` 底下的 SQL 檔，會在資料庫第一次初始化時自動執行。把專案的 init.sql 掛進去，容器一起來，資料表就建好了，新同事不用手動跑 SQL。最後加上 readonly，容器裡的程式就改不到我們專案裡的檔案。
+這個範例很實用。第六章我們研究 nginx.conf 的時候，每改一行就要重新 build 前端 Image，很花時間。改用 Bind Mount，把專案裡的 nginx.conf 直接蓋到容器裡 nginx 讀設定的位置，改完存檔，再叫 nginx reload 一下就生效，完全不用 build。
 
-第二個範例把 Spring Boot 的 log 目錄掛出來，用本機的編輯器就能直接看。
+最後加上 readonly，容器裡的程式就改不到我們專案裡的檔案。
+
+順帶一提，我們的資料表是 JPA 自動建立的，所以不需要像有些專案那樣，把 init.sql 掛進 MySQL 的初始化目錄。
 
 要注意 Bind Mount 預設可以寫入，容器裡的程式亂刪檔案，會直接影響主機。敏感的目錄一定要加唯讀。
 -->
@@ -184,9 +184,9 @@ layout: default
 寫入速度快，容器一停止內容就消失，無法保留。
 
 ```bash
-docker run -d --name taskboard-api \
+docker run -d --name survey-api \
   --mount type=tmpfs,destination=/tmp \
-  taskboard-api:1.0.0
+  survey-api:1.0.0
 ```
 
 - 適合暫存資料：session 快取、暫存運算結果
@@ -217,16 +217,16 @@ layout: default
 | 管理方式 | `docker volume` 指令管理 | 依賴 host 檔案系統 | 隨容器生命週期 |
 | 資料持久性 | 容器刪除後仍保留 | 容器刪除後仍保留（在 host 上）| 容器停止即消失 |
 | 適合情境 | 資料庫、需要備份遷移的資料 | 開發環境掛載原始碼、設定檔 | 暫存快取、機敏暫存資料 |
-| TaskBoard 的用法 | `taskboard-db-data` → `/var/lib/mysql` | `db/init.sql`、API 的 `logs/` | API 的 `/tmp` |
+| 本專案 | `survey-db-data`、`survey-api-logs` | `nginx.conf`（開發用） | API 的 `/tmp` |
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
 💡 <b>選擇原則：</b> 需要 Docker 幫忙管理、備份、遷移，選 Volume；需要直接存取 host 上的既有檔案（設定檔、SQL 腳本），選 Bind Mount；只是暫存、不在乎重開就消失，選 tmpfs。
 </div>
 
 <!--
-這張表把三種方式並排比較，我們挑最後一列，TaskBoard 的用法來看。
+這張表把三種方式並排比較，我們挑最後一列，問卷系統的用法來看。
 
-資料庫的資料用 Volume，掛到 `/var/lib/mysql`。初始化腳本和 API 的 log 用 Bind Mount。API 的 `/tmp` 用 tmpfs。
+資料庫的資料用 Volume，掛到 `/var/lib/mysql`；後端的 log 檔也用 Volume，等一下的 Compose 範例會看到。開發時調整 nginx.conf 用 Bind Mount。API 的 `/tmp` 用 tmpfs。
 
 下面的選擇原則很簡單。需要 Docker 幫忙管理、備份、搬遷的，選 Volume。需要直接使用主機上既有的檔案，選 Bind Mount。只是暫存、不在乎消失的，選 tmpfs。
 
@@ -243,10 +243,10 @@ Docker 官方文件建議「優先使用 `--mount`」，因為它語意明確、
 
 ```bash
 # --mount 長語法（推薦）
-docker run --mount type=volume,src=taskboard-db-data,dst=/var/lib/mysql mysql:8.4
+docker run --mount type=volume,src=survey-db-data,dst=/var/lib/mysql mysql:8.4
 
 # -v 短語法（常見但語意較不明確）
-docker run -v taskboard-db-data:/var/lib/mysql mysql:8.4
+docker run -v survey-db-data:/var/lib/mysql mysql:8.4
 ```
 
 ⚠️ Docker 版本注意：在 Compose 檔案中，官方建議 Volume／Bind Mount 都用 `type: bind` / `type: volume` 的長語法明確標示類型，短語法 `./data:/data` 目前仍支援、也很常出現在範例中，並不算錯誤，但團隊協作時長語法可讀性更好。
@@ -256,7 +256,7 @@ docker run -v taskboard-db-data:/var/lib/mysql mysql:8.4
 
 官方建議優先使用 `--mount` 長語法。它的 type、來源、目標都寫得清清楚楚，一看就懂。`-v` 短語法比較精簡，範例裡也很常見，但如果沒背熟順序，容易搞混哪邊是主機、哪邊是容器。
 
-兩行範例的效果完全一樣，都是把 taskboard-db-data 掛到 `/var/lib/mysql`。
+兩行範例的效果完全一樣，都是把 survey-db-data 掛到 `/var/lib/mysql`。
 
 在 Compose 檔案裡也是類似的情況。短語法目前仍然支援，也不算錯，但團隊合作、需要標示唯讀這類選項時，長語法的可讀性比較好。
 -->
@@ -303,29 +303,29 @@ layout: default
 # docker volume 常用指令 — 範例
 
 ```bash
-$ docker volume create taskboard-db-data
-taskboard-db-data
+$ docker volume create survey-db-data
+survey-db-data
 
 $ docker volume ls
 DRIVER    VOLUME NAME
-local     taskboard-db-data
-local     taskboard_db-data          # Compose 建的會自動加專案名稱前綴
+local     survey-db-data
+local     dynamic-survey_survey-db-data          # Compose 建的會自動加專案名稱前綴
 
-$ docker volume inspect taskboard-db-data
+$ docker volume inspect survey-db-data
 [
     {
         "Driver": "local",
-        "Mountpoint": "/var/lib/docker/volumes/taskboard-db-data/_data",
-        "Name": "taskboard-db-data",
+        "Mountpoint": "/var/lib/docker/volumes/survey-db-data/_data",
+        "Name": "survey-db-data",
         "Scope": "local"
     }
 ]
 ```
 
 <!--
-我們一步步操作。先用 create 建立 taskboard-db-data，再用 ls 確認它存在。
+我們一步步操作。先用 create 建立 survey-db-data，再用 ls 確認它存在。
 
-注意 ls 輸出的第二列，那是第五章用 Compose 建立的 Volume。Compose 會自動在 Volume 名稱前面加上專案名稱，專案名稱預設就是資料夾名稱。這解釋了一個常見的疑惑，compose.yaml 裡明明寫 db-data，列出來卻是 taskboard 底線 db-data。也因為有這個前綴，不同專案的同名 Volume 不會互相衝突。
+注意 ls 輸出的第二列，那是第五章用 Compose 建立的 Volume。Compose 會自動在 Volume 名稱前面加上專案名稱，專案名稱預設就是資料夾名稱。這解釋了一個常見的疑惑，compose.yaml 裡明明寫 survey-db-data，列出來卻是 dynamic-survey 底線 survey-db-data。也因為有這個前綴，不同專案的同名 Volume 不會互相衝突。如果想要固定名稱，等一下的 Compose 範例會教。
 
 最後看 inspect 輸出的 Mountpoint 欄位，這就是 Volume 在主機上的實際路徑。平常不需要直接碰它，但除錯的時候很有用。它也證明了 Volume 底層其實還是存在主機的檔案系統上，只是由 Docker 統一管理。
 -->
@@ -337,19 +337,19 @@ layout: default
 # 掛載 Volume 到容器
 
 ```bash
-docker run -d --name taskboard-db \
-  --mount source=taskboard-db-data,target=/var/lib/mysql \
-  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=taskboard mysql:8.4
+docker run -d --name survey-db \
+  --mount source=survey-db-data,target=/var/lib/mysql \
+  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=dynamic_survey mysql:8.4
 
-docker run -d --name taskboard-db \
-  -v taskboard-db-data:/var/lib/mysql \
-  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=taskboard mysql:8.4
+docker run -d --name survey-db \
+  -v survey-db-data:/var/lib/mysql \
+  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=dynamic_survey mysql:8.4
 ```
 
-兩個指令效果完全一樣，只是語法不同。掛載之後，MySQL 寫進 `/var/lib/mysql` 的所有資料檔，都實際落在 `taskboard-db-data` 這個 Volume 裡。
+兩個指令效果完全一樣，只是語法不同。掛載之後，MySQL 寫進 `/var/lib/mysql` 的所有資料檔，都實際落在 `survey-db-data` 這個 Volume 裡。
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-💡 <b>注意：</b> 若掛載的是「空」Volume，image 裡該路徑原本的檔案會自動複製進去（MySQL 會在此時跑初始化建立 <code>taskboard</code> 資料庫）；若 Volume 裡已經有資料，直接沿用既有資料，<b>初始化腳本與 <code>MYSQL_*</code> 環境變數都不會再執行</b>。
+💡 <b>注意：</b> 若掛載的是「空」Volume，image 裡該路徑原本的檔案會自動複製進去（MySQL 會在此時跑初始化建立 <code>dynamic_survey</code> 資料庫與 <code>survey</code> 帳號）；若 Volume 裡已經有資料，直接沿用既有資料，<b><code>MYSQL_*</code> 環境變數與初始化腳本都不會再生效</b>。
 </div>
 
 <!--
@@ -357,9 +357,9 @@ docker run -d --name taskboard-db \
 
 下面的提示框，是這一章最多人踩的坑。
 
-第一次啟動時 Volume 是空的。MySQL 的啟動腳本發現資料目錄是空的，就會執行初始化，建立 taskboard 資料庫和帳號，並執行 init.sql。
+第一次啟動時 Volume 是空的。MySQL 的啟動腳本發現資料目錄是空的，就會執行初始化，建立 dynamic_survey 資料庫和 survey 帳號。
 
-但第二次之後，Volume 裡已經有資料了。腳本一看資料目錄有東西，就直接啟動，完全跳過初始化。所以後來改了 MYSQL_PASSWORD，或是改了 init.sql 想多加一張表，重啟容器會發現完全沒生效。
+但第二次之後，Volume 裡已經有資料了。腳本一看資料目錄有東西，就直接啟動，完全跳過初始化。所以後來改了 MYSQL_PASSWORD，重啟容器會發現完全沒生效，後端還會因為密碼對不上而連不進去。要改密碼，得進資料庫用 SQL 改，或是刪掉 Volume 重新初始化，當然資料也會跟著沒了。
 
 解法有兩個。一是用 SQL 手動修改，二是在開發環境把 Volume 刪掉重來。知道這個機制，就不會在這裡卡上一個小時。
 -->
@@ -452,22 +452,22 @@ layout: default
 # 備份 Volume — 範例
 
 ```bash
-# 做法 A：借用執行中的 taskboard-db 容器，把它的 Volume 打包
-docker run --rm --volumes-from taskboard-db -v $(pwd):/backup \
+# 做法 A：借用執行中的 survey-db 容器，把它的 Volume 打包
+docker run --rm --volumes-from survey-db -v $(pwd):/backup \
   alpine tar cvf /backup/db-backup.tar /var/lib/mysql
 
 # 做法 B（資料庫建議）：用 mysqldump 匯出邏輯備份
-docker exec taskboard-db mysqldump -uroot -prootpw taskboard > taskboard.sql
+docker exec survey-db mysqldump -uroot -prootpw --default-character-set=utf8mb4 dynamic_survey > dynamic_survey.sql
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-⚠️ <b>做法 A 的前提：</b> 直接打包 MySQL 資料檔屬於「實體備份」，容器<b>執行中</b>打包可能抓到寫到一半的檔案。正式作業要先 <code>docker stop taskboard-db</code> 再打包，或改用做法 B。
+⚠️ <b>做法 A 的前提：</b> 直接打包 MySQL 資料檔屬於「實體備份」，容器<b>執行中</b>打包可能抓到寫到一半的檔案。正式作業要先 <code>docker stop survey-db</code> 再打包，或改用做法 B。
 </div>
 
 <!--
 這一頁給了兩種備份做法，實務上要分清楚什麼時候用哪一個。
 
-做法 A 就是剛才的流程。啟動一個臨時的 alpine 容器，用 `--volumes-from` 借用 taskboard-db 的 Volume，再把目前目錄掛到 `/backup`，用 tar 打包。這招的價值在於通用，不管 Volume 裡裝的是什麼，都能這樣備份。
+做法 A 就是剛才的流程。啟動一個臨時的 alpine 容器，用 `--volumes-from` 借用 survey-db 的 Volume，再把目前目錄掛到 `/backup`，用 tar 打包。這招的價值在於通用，不管 Volume 裡裝的是什麼，都能這樣備份。
 
 但對資料庫來說，做法 B 才是標準答案。mysqldump 匯出的是 SQL 語句，檔案小、看得懂、可以跨版本還原，而且不用停機。
 
@@ -484,16 +484,16 @@ layout: default
 
 ```bash
 # 對應做法 A：把 tar 解壓回一個全新的 Volume
-docker run --rm -v taskboard-db-restore:/var/lib/mysql -v $(pwd):/backup \
+docker run --rm -v survey-db-restore:/var/lib/mysql -v $(pwd):/backup \
   alpine sh -c "cd /var/lib/mysql && tar xvf /backup/db-backup.tar --strip 3"
 
 # 用還原出來的 Volume 啟動新容器驗證
-docker run -d --name taskboard-db-check \
-  -v taskboard-db-restore:/var/lib/mysql \
+docker run -d --name survey-db-check \
+  -v survey-db-restore:/var/lib/mysql \
   -e MYSQL_ROOT_PASSWORD=rootpw mysql:8.4
 
 # 對應做法 B：把 SQL 灌回資料庫
-docker exec -i taskboard-db mysql -uroot -prootpw taskboard < taskboard.sql
+docker exec -i survey-db mysql -uroot -prootpw --default-character-set=utf8mb4 dynamic_survey < dynamic_survey.sql
 ```
 
 <!--
@@ -514,64 +514,103 @@ layout: default
 
 ```yaml
 services:
-  db:
+  survey-db:
     image: mysql:8.4
     volumes:
-      - db-data:/var/lib/mysql                      # Volume：資料持久化
-      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro   # Bind：初始化腳本
+      - survey-db-data:/var/lib/mysql               # Volume：資料持久化
+  survey-api:
+    build: ./survey-api
     environment:
-      MYSQL_ROOT_PASSWORD: rootpw
-      MYSQL_DATABASE: taskboard
-
-  api:
-    build: ./taskboard-api
+      LOGGING_FILE_NAME: /app/logs/survey-api.log   # Spring Boot 額外寫一份 log 檔
     volumes:
-      - ./logs:/app/logs                            # Bind：log 撈到本機看
+      - survey-api-logs:/app/logs                   # Volume：log 檔保留
     tmpfs:
       - /tmp                                        # tmpfs：上傳暫存檔
+  survey-web:
+    build: ./survey-web
+    volumes:   # Bind：開發時調整 nginx.conf 免重 build
+      - ./survey-web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
 
 volumes:
-  db-data:
+  survey-db-data:
+    name: survey-db-data      # 固定名稱，不加 dynamic-survey_ 前綴
+  survey-api-logs:
+    name: survey-api-logs
 ```
 
-三種掛載方式在同一份檔案裡各司其職。別忘了在最底下的 `volumes:` 區塊宣告具名 Volume。
+<!--
+最後把三種掛載方式放進 Compose，這也是實務上最常見的用法。
+
+資料庫的 Volume 掛資料目錄，負責保存資料。
+
+後端多了一個 LOGGING_FILE_NAME 環境變數。Spring Boot 預設只把 log 印到 console，也就是 docker logs 看到的那些，容器一刪就沒了。加上這個變數，它會同時寫一份到 `/app/logs` 的檔案，再把這個目錄掛到 survey-api-logs 這個 Volume，log 就能保留下來。還記得第四章 Dockerfile 裡，我們特地建了 `/app/logs` 並交給 app 使用者嗎？就是為了這一刻，不然非 root 的 app 使用者寫不進去。
+
+前端用 Bind Mount 掛 nginx.conf，ro 代表唯讀，開發時改設定很方便。
+
+最下面的 volumes 區塊，只有具名 Volume 需要在這裡宣告。這次多寫了 name，Volume 的名稱就固定是 survey-db-data，不會被加上專案前綴。要注意，如果第五章已經用 Compose 建過帶前綴的那個 Volume，改名之後 Compose 會建一個新的空 Volume，舊資料要自己搬過來，或是用下一節的備份還原。
+-->
+
+---
+
+# 補充：BuildKit Cache Mount — 讓 Gradle 依賴跨 build 保留
+
+Layer Cache 的缺點：**改了 `build.gradle`，依賴就整包重抓**。cache mount 讓 `~/.gradle` 像「build 專用 Volume」：
+
+```dockerfile {1,6-7,9-10}
+# syntax=docker/dockerfile:1
+FROM eclipse-temurin:21-jdk-alpine AS build
+WORKDIR /workspace
+COPY gradlew settings.gradle build.gradle ./
+COPY gradle gradle
+RUN --mount=type=cache,target=/root/.gradle \
+    chmod +x gradlew && ./gradlew dependencies --no-daemon > /dev/null
+COPY src src
+RUN --mount=type=cache,target=/root/.gradle \
+    ./gradlew bootJar -x test --no-daemon
+```
+
+| | Layer Cache | Cache Mount |
+| --- | --- | --- |
+| 改了 `build.gradle` | 整層失效，全部重抓 | 只下載**新增**的依賴 |
 
 <!--
-最後把三種掛載方式放進 Compose，這也是實務上最常見的用法，大家可以直接當範本。
+這一頁是補充，對 Gradle 專案特別有用。
 
-db 有兩個掛載。Volume 掛資料目錄負責保存資料，Bind Mount 掛 init.sql 負責第一次的建表，後面的 ro 代表唯讀。
+第四章我們用 Layer Cache 把依賴下載鎖在一層，只改 src 時很快。但只要 build.gradle 改了，像第五章加 actuator 那次，那一層整個失效，Spring Boot 幾百 MB 的依賴全部重新下載。
 
-api 的 `./logs` 是把容器裡的 log 目錄接到本機，用編輯器就能直接看。tmpfs 則把 `/tmp` 放在記憶體裡，給上傳的暫存檔用。
+BuildKit 的 cache mount 可以解決這件事。在 RUN 後面加上 `--mount=type=cache`，指定 Gradle 的快取目錄 `/root/.gradle`。這個目錄會被 BuildKit 保留在 build 和 build 之間，觀念上很像一個只給 build 用的 Volume。下次就算 build.gradle 改了，已經下載過的依賴還在，只會補抓新增的那幾個。
 
-最容易忘記的是最下面的 volumes 區塊。只有具名 Volume 需要在這裡宣告，Compose 才知道要建立它。忘了宣告，Compose 會直接報錯。以點或斜線開頭的 Bind Mount 路徑，則不需要宣告。
+而且這個快取不會被打包進 Image，所以不會讓 Image 變大。
+
+第一行的 syntax 宣告是要讓舊版 Docker 也能認得這個語法，新版的 Docker Desktop 本來就支援。example 裡的 Dockerfile 為了好讀沒有加，大家可以自己加上去比較 build 時間。
 -->
 
 ---
 layout: default
 ---
 
-# 練習 1：讓 TaskBoard 的資料活下來
+# 練習 1：讓問卷系統的資料活下來
 ### 任務說明
 
 正面回答第三章留下的問題。請完成：
 
-1. 建立名為 `taskboard-db-data` 的 Volume
-2. 啟動 `taskboard-db`（`mysql:8.4`），把 Volume 掛到 `/var/lib/mysql`
-3. 進容器建一張 `task` 表並塞兩筆任務資料
+1. 清掉第六章的容器，建立名為 `survey-db-data` 的 Volume
+2. 啟動 `survey-db`（加入 `survey-net`），把 Volume 掛到 `/var/lib/mysql`；`survey-api`、`survey-web` 照第六章練習 2 啟動
+3. 瀏覽器 `localhost:8080` 註冊、建立並發布一份問卷
 4. `docker volume inspect` 看這個 Volume 在 host 上的實際路徑
-5. **強制刪除容器**，再用 `docker volume ls` 確認 Volume 還在
-6. 用**同一個 Volume** 啟動一個全新的容器，進去 `select * from task;` — 資料還在嗎？
+5. **強制刪除 `survey-db` 容器**，再用 `docker volume ls` 確認 Volume 還在
+6. 用**同一個 Volume** 重新啟動一個全新的 `survey-db`，瀏覽器重新整理 — 問卷還在嗎？
 
 <!--
 接下來是練習一，我們要正面回答第三章留下的問題。
 
-任務是建立 taskboard-db-data，掛給 taskboard-db，建表並塞兩筆資料。接著強制刪除容器，確認 Volume 還在，最後用同一個 Volume 啟動一個全新的容器，查詢資料。
+任務是建立 survey-db-data 掛給 survey-db，把整套問卷系統跑起來，註冊、建一份問卷。接著強制刪除資料庫容器，確認 Volume 還在，最後用同一個 Volume 重新啟動一個全新的資料庫容器，回瀏覽器看問卷還在不在。
 
 這次的操作跟第三章幾乎一模一樣，同樣的 rm、同樣的 run，只多了一個 Volume。請大家想一想：為什麼容器刪掉了，Volume 卻還在？
 
 我們先暫停一下，自己動手試試看。
 
-【講師】給大家五到八分鐘，提醒第六步一定要親眼看到資料重新出現。
+【講師】給大家八到十分鐘，提醒第六步一定要親眼看到問卷重新出現。
 -->
 
 ---
@@ -581,35 +620,36 @@ layout: default
 # 練習 1：解題提示
 
 ```bash
-docker volume create taskboard-db-data
-docker run -d --name taskboard-db -v taskboard-db-data:/var/lib/mysql \
-  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=taskboard mysql:8.4
+docker rm -f survey-web survey-api survey-db       # 清掉第六章的容器
+docker volume create survey-db-data
+docker run -d --network survey-net --name survey-db -v survey-db-data:/var/lib/mysql \
+  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=dynamic_survey \
+  -e MYSQL_USER=survey -e MYSQL_PASSWORD=surveypw mysql:8.4
+# survey-api、survey-web：同第六章練習 2 → 瀏覽器註冊、建問卷
 
-# 等 MySQL ready 後建表塞資料
-docker exec taskboard-db mysql -uroot -prootpw taskboard -e \
-  "CREATE TABLE task(id BIGINT PRIMARY KEY AUTO_INCREMENT, title VARCHAR(100));
-   INSERT INTO task(title) VALUES ('學會 Volume'),('備份資料庫');"
-
-docker volume inspect taskboard-db-data
-docker rm -f taskboard-db          # 容器沒了
+docker exec survey-db mysql -usurvey -psurveypw --default-character-set=utf8mb4 dynamic_survey \
+  -e "select id, title, status from surveys;"
+docker volume inspect survey-db-data
+docker rm -f survey-db             # 容器沒了
 docker volume ls                   # Volume 還在
 
-# 用同一個 Volume 起新容器
-docker run -d --name taskboard-db-2 -v taskboard-db-data:/var/lib/mysql \
+# 用同一個 Volume 起新容器（同名，後端會自動重新連上）
+docker run -d --network survey-net --name survey-db -v survey-db-data:/var/lib/mysql \
   -e MYSQL_ROOT_PASSWORD=rootpw mysql:8.4
-docker exec taskboard-db-2 mysql -uroot -prootpw taskboard -e "select * from task;"
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-💡 <b>兩筆資料完整出現</b> — 這就是第三章那個問題的答案。容器是隨時可拋棄的，資料不是。
+💡 <b>重新整理瀏覽器，問卷完整出現、帳號照樣能登入</b> — 這就是第三章那個問題的答案。容器是隨時可拋棄的，資料不是。
 </div>
 
 <!--
 我們來看解答。
 
-回答剛才的問題，因為容器和 Volume 的生命週期本來就是分開管理的。刪掉容器，只是拆掉房子，倉庫完全沒有被動到。所以最後的 select，會完整印出「學會 Volume」和「備份資料庫」兩筆資料。這就是第三章那個問題的答案，容器隨時可以丟掉，資料不行。
+回答剛才的問題，因為容器和 Volume 的生命週期本來就是分開管理的。刪掉容器，只是拆掉房子，倉庫完全沒有被動到。所以新的資料庫容器一起來，剛剛建的問卷完整還在，帳號也照樣能登入。這就是第三章那個問題的答案，容器隨時可以丟掉，資料不行。
 
-有兩個小細節。第一，刪除執行中的容器要加 `-f`，不然會失敗。第二，新容器沒有再寫 MYSQL_DATABASE，因為 Volume 裡已經有資料，初始化的變數本來就不會再生效，正好呼應前面講的機制。
+有兩個小細節。第一，刪除執行中的容器要加 `-f`，不然會失敗。第二，新容器沒有再寫 MYSQL_DATABASE 和 MYSQL_USER，因為 Volume 裡已經有資料，初始化的變數本來就不會再生效，正好呼應前面講的機制。
+
+第三，新容器取同樣的名字 survey-db，加入同一個網路。後端的連線字串寫的是 survey-db，資料庫回來之後，Spring Boot 的連線池會自動重新連上，後端完全不用重啟。
 
 請保留這個 Volume，練習二還要用。
 -->
@@ -618,19 +658,19 @@ docker exec taskboard-db-2 mysql -uroot -prootpw taskboard -e "select * from tas
 layout: default
 ---
 
-# 練習 2：備份並還原 TaskBoard 資料庫
+# 練習 2：備份並還原問卷系統資料庫
 ### 任務說明
 
-情境：公司要把 TaskBoard 從你的開發機搬到測試伺服器。
+情境：公司要把問卷系統從你的開發機搬到測試伺服器。
 
-1. 用 `mysqldump` 把 `taskboard` 資料庫匯出成 `taskboard.sql`（邏輯備份）
-2. 另外用臨時容器 + `tar`，把 `taskboard-db-data` 打包成 `db-backup.tar`（實體備份）
-3. 建立全新的 Volume `taskboard-db-restore`，把 tar 還原進去
-4. 用還原後的 Volume 啟動新容器，`select * from task;` 確認資料完整
+1. 用 `mysqldump` 把 `dynamic_survey` 資料庫匯出成 `dynamic_survey.sql`（邏輯備份）
+2. 另外用臨時容器 + `tar`，把 `survey-db-data` 打包成 `db-backup.tar`（實體備份）
+3. 建立全新的 Volume `survey-db-restore`，把 tar 還原進去
+4. 用還原後的 Volume 啟動新容器，`select title from surveys;` 確認問卷完整
 5. **想一想並回答**：兩種備份方式，哪一種檔案比較小？哪一種可以跨 MySQL 版本還原？正式環境的每日排程備份該用哪一種？
 
 <!--
-練習二的情境是，公司要把 TaskBoard 從我們的開發機搬到測試伺服器。
+練習二的情境是，公司要把問卷系統從我們的開發機搬到測試伺服器。
 
 任務是用兩種方式各備份一次，mysqldump 匯出 SQL，以及用臨時容器和 tar 打包 Volume。接著把 tar 還原到一個全新的 Volume，啟動新容器確認資料完整。
 
@@ -649,29 +689,30 @@ layout: default
 
 ```bash
 # 1. 邏輯備份
-docker exec taskboard-db-2 mysqldump -uroot -prootpw taskboard > taskboard.sql
+docker exec survey-db mysqldump -uroot -prootpw --default-character-set=utf8mb4 dynamic_survey > dynamic_survey.sql
 
 # 2. 實體備份：借用執行中容器的 Volume
-docker run --rm --volumes-from taskboard-db-2 -v $(pwd):/backup \
+docker run --rm --volumes-from survey-db -v $(pwd):/backup \
   alpine tar cvf /backup/db-backup.tar /var/lib/mysql
 
 # 3. 還原到新 Volume（注意 --strip 3 對應 /var/lib/mysql 三層）
-docker run --rm -v taskboard-db-restore:/var/lib/mysql -v $(pwd):/backup \
+docker run --rm -v survey-db-restore:/var/lib/mysql -v $(pwd):/backup \
   alpine sh -c "cd /var/lib/mysql && tar xvf /backup/db-backup.tar --strip 3"
 
 # 4. 用還原的 Volume 啟動並驗證
-docker run -d --name taskboard-db-restored \
-  -v taskboard-db-restore:/var/lib/mysql -e MYSQL_ROOT_PASSWORD=rootpw mysql:8.4
-docker exec taskboard-db-restored mysql -uroot -prootpw taskboard -e "select * from task;"
+docker run -d --name survey-db-restored \
+  -v survey-db-restore:/var/lib/mysql -e MYSQL_ROOT_PASSWORD=rootpw mysql:8.4
+docker exec survey-db-restored mysql -uroot -prootpw --default-character-set=utf8mb4 dynamic_survey \
+  -e "select title from surveys;"
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-⚠️ <b>第 5 題答案：</b> <code>taskboard.sql</code> 通常只有幾 KB，<code>db-backup.tar</code> 動輒上百 MB（含 InnoDB 預留空間）。
+⚠️ <b>第 5 題答案：</b> <code>dynamic_survey.sql</code> 通常只有幾 KB，<code>db-backup.tar</code> 動輒上百 MB（含 InnoDB 預留空間）。
 mysqldump 可跨版本、跨主機還原，正式環境的每日排程一律用它；tar 適合整機搬遷。
 </div>
 
 <!--
-我們來看解答。第一步用 mysqldump 匯出，第二步用臨時容器打包，第三步還原到新 Volume，注意 strip 3，第四步啟動新容器驗證。最後的 select 會印出跟原本一樣的兩筆任務。
+我們來看解答。第一步用 mysqldump 匯出，第二步用臨時容器打包，第三步還原到新 Volume，注意 strip 3，第四步啟動新容器驗證。最後的 select 會印出跟原本一樣的問卷標題。
 
 回答第五題。mysqldump 的檔案通常只有幾 KB，tar 動輒上百 MB，因為它連資料庫預留的空間都打包了。mysqldump 可以跨版本、跨主機還原，所以正式環境的每日排程備份一律用它。tar 適合整台機器搬遷。
 
@@ -720,7 +761,7 @@ layout: default
 
 記住一句話：重要資料一定要掛 Volume，而且要定期備份、實際驗證。
 
-下一章是部署實戰，我們會把前面學的全部串起來，讓 TaskBoard 正式上線。
+下一章是部署實戰，我們會把前面學的全部串起來，讓問卷系統正式上線。
 -->
 
 ---
@@ -732,7 +773,7 @@ layout: end
 有任何問題嗎？
 
 <!--
-這一章我們讓 TaskBoard 的資料活得比容器久，也學會了怎麼把資料安全地搬進搬出。
+這一章我們讓問卷系統的資料活得比容器久，也學會了怎麼把資料安全地搬進搬出。
 
 建議回去把兩題練習再做一次，尤其是還原後驗證的步驟。親手做過一次，比看投影片印象深刻得多。我們下一章見。
 

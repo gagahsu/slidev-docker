@@ -1,0 +1,37 @@
+<div class="apple-page apple-page--narrow">
+  <button type="button" class="apple-back-link" (click)="goBack()">
+    <mat-icon>chevron_left</mat-icon> 返回上一頁
+  </button>
+
+  @if (detail()) {
+    <mat-card class="apple-card detail-card">
+      <div class="detail-head">
+        <p class="apple-eyebrow">作答明細</p>
+        <h1 class="detail-title">{{ detail().surveyTitle }}</h1>
+        <div class="detail-meta">
+          <span class="apple-pill apple-pill--draft">
+            提交時間：{{ detail().submittedAt | date:'yyyy-MM-dd HH:mm' }}
+          </span>
+        </div>
+      </div>
+
+      <div class="detail-list">
+        @for (d of detail().details; track $index) {
+          <div class="detail-item">
+            <p class="detail-q">{{ $index + 1 }}. {{ d.questionTitle }}</p>
+            <p class="detail-a">{{ d.answer || '(未作答)' }}</p>
+          </div>
+        }
+      </div>
+
+      <div class="detail-actions">
+        <button mat-stroked-button type="button" (click)="goBack()">返回上一頁</button>
+      </div>
+    </mat-card>
+  } @else {
+    <div class="apple-loading-state">
+      <mat-spinner diameter="40"></mat-spinner>
+      <p>正在讀取作答內容...</p>
+    </div>
+  }
+</div>

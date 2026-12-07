@@ -44,9 +44,9 @@ style: |
 <!--
 歡迎來到第五章，Docker Compose。
 
-前面幾章，我們用 `docker run` 一個一個操作容器，上一章也把 TaskBoard 前後端打包成了 Image。但真實的應用不會只有一個容器，TaskBoard 就有三個，而且彼此要互相溝通。
+前面幾章，我們用 `docker run` 一個一個操作容器，上一章也把問卷系統前後端打包成了 Image。但真實的應用不會只有一個容器，問卷系統就有三個，而且彼此要互相溝通。
 
-這一章要解決的，就是同時管理很多容器這件麻煩事。學完之後，我們只要一行指令，就能把整套 TaskBoard 啟動起來。
+這一章要解決的，就是同時管理很多容器這件麻煩事。學完之後，我們只要一行指令，就能把整套問卷系統啟動起來。
 -->
 
 ---
@@ -57,12 +57,13 @@ layout: default
 
 - **compose.yaml 語法結構**
 - **docker compose 指令**
-- **多容器應用範例（web + db）**
+- **容器化前的程式修改 #3** — 後端加 actuator 健康檢查
+- **多容器應用範例：問卷系統三層架構**
 - **練習題**：從簡單到進階
 - **總結**
 
 <!--
-這一章分成三部分。先搞懂 compose.yaml 這份設定檔怎麼寫，再學怎麼用 `docker compose` 指令操作它。最後把 TaskBoard 的資料庫、後端和前端寫進同一份檔案，做出完整的三層架構。中間有兩題練習，從簡單到進階。
+這一章分成三部分。先搞懂 compose.yaml 這份設定檔怎麼寫，再學怎麼用 `docker compose` 指令操作它。最後先幫後端加一個健康檢查端點，再把問卷系統的資料庫、後端和前端寫進同一份檔案，做出完整的三層架構。中間有兩題練習，從簡單到進階。
 -->
 
 ---
@@ -80,13 +81,13 @@ class: flex flex-col justify-center items-center text-center
 
 # 為什麼需要 Docker Compose？
 
-- TaskBoard 光是跑起來就要三個容器：`taskboard-web`、`taskboard-api`、`taskboard-db`，而且彼此要能互相溝通
+- 問卷系統光是跑起來就要三個容器：`survey-web`、`survey-api`、`survey-db`，而且彼此要能互相溝通
 - 第三章我們用 `docker run` 逐一啟動，那三行指令加起來十幾個參數，還得記得先起資料庫、再起 API，新同事第一天就要照抄一整頁 README
 - Docker Compose：「**define and manage multi-container apps in one YAML file, streamlining orchestration**」——用一份 YAML 檔案定義並管理多容器應用
 - 比喻：Compose 如同「**樂團總譜**」，一次定義每個容器（樂手）用什麼映像檔（樂器）、跟誰同網路（合奏），再用 `docker compose` 指令統一啟動
 
 <!--
-先請大家回想第三章，啟動 TaskBoard 的那三行 `docker run`。
+先請大家回想第三章，啟動問卷系統的那三行 `docker run`。
 
 每一行都很長，加起來十幾個參數，還有那個不太好看的 `host.docker.internal`。而且順序很重要，要先起資料庫，再起 API。MySQL 還沒初始化完，API 太早啟動就會連不上、直接停掉。新同事報到第一天，就要照著 README 抄一整頁指令。
 
@@ -105,7 +106,7 @@ Docker Compose 解決的就是這個問題，「用一份 YAML 檔案定義並�
 | --- | --- |
 | 檔案格式 | YAML（YAML Ain't Markup Language） |
 | 建議檔名 | `compose.yaml`（新版推薦寫法） |
-| 舊版相容檔名 | `docker-compose.yml`（仍可使用，Compose 會自動辨識） |
+| 舊版相容檔名 | `compose.yaml`（仍可使用，Compose 會自動辨識） |
 | 核心概念 | 一份檔案描述多個 Service、Network、Volume |
 | 執行方式 | `docker compose` 讀取此檔案並依定義建立資源 |
 
@@ -114,7 +115,7 @@ Docker Compose 解決的就是這個問題，「用一份 YAML 檔案定義並�
 <!--
 這張表介紹 compose.yaml 的基本資訊，我們挑重點看。
 
-檔名建議用 `compose.yaml`，這是新版推薦的寫法。舊專案常見的 `docker-compose.yml` 一樣可以用，Compose 會自動辨識，不用急著改名。
+檔名建議用 `compose.yaml`，這是新版推薦的寫法。舊專案常見的 `compose.yaml` 一樣可以用，Compose 會自動辨識，不用急著改名。
 
 下面的版本注意很重要。現在的 Compose 是 Docker CLI 內建的 plugin，指令是 docker 空格 compose。網路上很多舊文章寫的是中間有連字號的 `docker-compose`，那是已經停止維護的舊版獨立程式。
 
@@ -146,33 +147,33 @@ compose.yaml 主要有三大區塊。services 定義要跑哪些容器，network
 # — 範例
 
 ```yaml
+name: dynamic-survey          # 專案名稱（容器、網路、volume 的前綴）
+
 services:
-  web:
-    image: taskboard-web:1.0.0
+  survey-web:
+    image: survey-web:1.0.0
     ports:
       - "8080:80"
-  api:
-    image: taskboard-api:1.0.0
+  survey-api:
+    image: survey-api:1.0.0
     ports:
       - "8081:8080"
-  db:
+  survey-db:
     image: mysql:8.4
     environment:
       MYSQL_ROOT_PASSWORD: rootpw
-      MYSQL_DATABASE: taskboard
-
-networks:
-  default:
-    driver: bridge
+      MYSQL_DATABASE: dynamic_survey
 
 volumes:
-  db-data:
+  survey-db-data:
 ```
 
 <!--
 這一頁給一個最小的骨架，對照剛才的三大區塊來看。
 
-services 底下有三個服務，web、api、db，分別對應 TaskBoard 的三層。web 和 api 用的是我們上一章打包的 Image，db 用官方的 `mysql:8.4`，並帶入兩個環境變數。下面再宣告一個 network 和一個 volume。
+最上面的 `name` 是專案名稱，Compose 建出來的網路和 volume 都會用它當前綴。
+
+services 底下有三個服務，survey-web、survey-api、survey-db，分別對應問卷系統的三層。服務名稱刻意跟容器名稱、資料夾名稱一樣，一個名字走天下。前兩個用的是我們上一章打包的 Image，資料庫用官方的 `mysql:8.4`，並帶入兩個環境變數。最下面再宣告一個 volume。
 
 這份還很陽春，API 還沒有資料庫連線設定，資料也還沒真的存進 volume，第三部分會把它補完整。現在先讓大家看看三個服務並排在同一份檔案裡的樣子。
 
@@ -250,14 +251,14 @@ docker compose up -d --build
 # 即時追蹤所有服務的日誌（三個服務的 log 會交錯顯示，各有顏色）
 docker compose logs -f
 
-# 只看 api 服務最後 50 行日誌
-docker compose logs --tail 50 api
+# 只看 survey-api 服務最後 50 行日誌
+docker compose logs --tail 50 survey-api
 
 # 進資料庫容器下 SQL（不用管容器全名叫什麼）
-docker compose exec db mysql -uappuser -papppw taskboard
+docker compose exec survey-db mysql -usurvey -psurveypw --default-character-set=utf8mb4 dynamic_survey
 
-# 只重新建置並重啟 api（改完 Java 之後最常打的一行）
-docker compose up -d --build api
+# 只重新建置並重啟 survey-api（改完 Java 之後最常打的一行）
+docker compose up -d --build survey-api
 
 # 停止並移除容器、網路（保留 volume，資料庫資料還在）
 docker compose down
@@ -271,9 +272,9 @@ docker compose down -v
 
 第一行背景啟動所有服務。第二行 `logs -f` 會同時追蹤三個服務的 log，用不同顏色交錯顯示。
 
-請大家特別記住倒數第三個，`docker compose up -d --build api`。這是容器化開發的日常節奏，改完 Controller、存檔、打這一行。Compose 只會重新建構和重啟 api，資料庫和前端完全不動，比整套 down 再 up 快很多。
+請大家特別記住倒數第三個，`docker compose up -d --build survey-api`。這是容器化開發的日常節奏，改完 Controller、存檔、打這一行。Compose 只會重新建構和重啟後端，資料庫和前端完全不動，比整套 down 再 up 快很多。
 
-`docker compose exec db` 接的是服務名稱 db，不是容器全名。Compose 會幫容器名稱加上專案前綴，用 compose exec 就不用記全名。
+`docker compose exec survey-db` 接的是服務名稱。compose 指令一律用服務名稱操作，而 `docker exec` 這類一般指令用的是容器名稱。我們刻意讓兩者同名，就不用在腦袋裡換算。
 
 最後兩行要分清楚。`down` 預設不會刪除 volume，資料庫的資料還在。就像演出結束樂手下台，但樂器還留在後台。加上 `-v` 才是連樂器一起清掉，資料也會被清空。
 -->
@@ -304,10 +305,78 @@ layout: section
 class: flex flex-col justify-center items-center text-center
 ---
 
-# 多容器應用範例（web + db）
+# 容器化前的程式修改 #3
 
 <!--
-指令會用了，現在把語法和指令串起來，做一個最貼近實務的範例，把 TaskBoard 的三個服務完整寫進 Compose。
+寫完整的 compose.yaml 之前，我們要先幫後端加一個小功能：健康檢查。這是整門課第二次改程式碼，也是最後一次。
+-->
+
+---
+
+# 為什麼後端需要健康檢查？
+
+| 狀態 | 容器看起來 | 實際上 |
+| --- | --- | --- |
+| Spring Boot 啟動中（約 10～30 秒） | `Up` | 還不能處理請求 |
+| 連不上資料庫、卡住 | `Up` | 所有 API 都失敗 |
+| 真正就緒 | `Up` | ✅ |
+
+**容器 Up ≠ 服務可用。** 要讓 Docker 能問「你真的準備好了嗎？」，後端得提供一個檢查用的網址。
+
+<div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+💡 Spring Boot 官方方案：<b>Actuator</b>，加一個依賴就有 <code>GET /actuator/health</code>，回傳 <code>{"status":"UP"}</code>；資料庫連不上時會變成 <code>DOWN</code>。
+</div>
+
+<!--
+第三章練習的時候我們看過，MySQL 容器 run 起來，不代表馬上能連。後端也是一樣的道理。
+
+Spring Boot 啟動要十幾二十秒，這段時間容器狀態已經是 Up 了，但打 API 會失敗。更糟的是，如果它連不上資料庫卡住，容器還是顯示 Up。光看容器狀態，根本分不出來。
+
+所以我們需要讓 Docker 有辦法問後端：你真的準備好了嗎？Spring Boot 官方的做法是 Actuator，只要加一個依賴，就自動多出 `/actuator/health` 這個網址。服務正常會回 UP，資料庫連不上會回 DOWN，正好拿來當健康檢查。
+-->
+
+---
+
+# 程式修改 #3：加入 spring-boot-starter-actuator
+
+```groovy {3}
+// survey-api/build.gradle
+dependencies {
+	implementation 'org.springframework.boot:spring-boot-starter-actuator'   // ← 新增這一行
+	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	implementation 'org.springframework.boot:spring-boot-starter-security'
+	...
+}
+```
+
+```bash
+docker compose up -d --build survey-api          # 改了 build.gradle，記得 --build
+curl http://localhost:8081/actuator/health       # {"status":"UP"}
+```
+
+<div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+💡 <b>不用改 SecurityConfig：</b> 專案的 <code>SecurityConfig</code> 是 <code>anyRequest().permitAll()</code>（登入檢查由 JWT 過濾器與 Controller 負責），<code>/actuator/health</code> 不會被擋。預設只公開 <code>health</code>，其他端點（env、beans…）不會對外，安全無虞。
+</div>
+
+<!--
+改法只有一行。打開後端的 build.gradle，在 dependencies 裡加上 `spring-boot-starter-actuator`。
+
+因為改的是 build.gradle，依賴變了，Dockerfile 裡下載依賴的那一層快取會失效，所以這次 build 會比較久，這是正常的，剛好可以複習第四章的 Layer Cache。
+
+啟動後用 curl 打 `/actuator/health`，看到 status UP 就成功了。注意這裡用的是 8081，因為主機的 8081 映射到後端容器的 8080。
+
+大家可能會擔心，Spring Security 會不會把這個網址擋掉？我們專案的 SecurityConfig 對所有路徑都是 permitAll，登入檢查是在 JWT 過濾器和 Controller 裡做的，所以 health 不會被擋。而 Actuator 預設也只公開 health 這一個端點，像 env 這種會洩漏設定的端點都不會對外，所以安全上沒有問題。
+-->
+
+---
+layout: section
+class: flex flex-col justify-center items-center text-center
+---
+
+# 多容器應用範例：問卷系統三層架構
+
+<!--
+後端準備好了，現在把語法和指令串起來，做一個最貼近實務的範例，把問卷系統的三個服務完整寫進 Compose。
 -->
 
 ---
@@ -316,14 +385,14 @@ class: flex flex-col justify-center items-center text-center
 
 「**同一個 compose.yaml 裡的所有 service，預設會被放進同一個內部網路，彼此可以用『服務名稱』當作主機名稱互相溝通**」，不需要知道對方的 IP，也不需要額外設定。
 
-例如資料庫 service 命名為 `db`，Spring Boot 的連線字串就直接寫 `jdbc:mysql://db:3306/taskboard`，Compose 內建 DNS 會自動解析成正確的容器 IP。第三章那個難看的 `host.docker.internal:3307` 到這裡終於可以退場了。
+資料庫 service 叫 `survey-db`，Spring Boot 的連線字串就直接寫 `jdbc:mysql://survey-db:3306/dynamic_survey`，Compose 內建 DNS 會自動解析成正確的容器 IP。第三章那個 `host.docker.internal:3307` 到這裡終於可以退場了。
 
 | 概念 | 說明 |
 | --- | --- |
 | 內部網路 | Compose 預設自動建立一個 network，所有 service 都加入 |
 | 主機名稱解析 | service 名稱 = 容器的 hostname，可直接用來連線 |
 | 對外開放 | 只有設定 `ports` 的 service 才能被主機外部存取 |
-| 資料持久化 | db 的資料要寫進 `volumes`，容器刪掉資料才不會不見 |
+| 資料持久化 | 資料庫的資料要寫進 `volumes`，容器刪掉資料才不會不見 |
 
 <!--
 這一頁是這一部分最重要的觀念。
@@ -332,80 +401,149 @@ class: flex flex-col justify-center items-center text-center
 
 延續總譜的比喻，每位樂手都有自己的譜號，總譜上寫「小提琴接鋼琴」，樂手看譜號就知道要跟誰合奏，不用另外查對方站在哪裡。
 
-拉回 TaskBoard，資料庫服務叫 db，Spring Boot 的連線字串就直接寫 db 冒號 3306。Compose 內建的 DNS 會自動找到正確的容器。第三章那個 `host.docker.internal`，到這裡終於可以退場了。
+拉回問卷系統，資料庫服務叫 survey-db，Spring Boot 的連線字串就直接寫 survey-db 冒號 3306。Compose 內建的 DNS 會自動找到正確的容器。第三章那個 `host.docker.internal`，到這裡終於可以退場了。
+
+同樣的道理，前端 nginx 也是用 survey-api 這個名字找到後端，這部分第六章會細講。
 
 很多人會在連線字串寫 localhost，這是錯的。容器裡的 localhost 指的是容器自己，要連別的容器，一定要寫對方的服務名稱。
 -->
 
 ---
 
-# 完整範例：TaskBoard 三層架構
+# 完整範例：問卷系統三層架構（前端 + 後端）
 
 ```yaml
-services:
-  web:                                   # Angular + nginx
-    build: ./taskboard-web
-    ports: ["8080:80"]
-    depends_on: [api]
+name: dynamic-survey
 
-  api:                                   # Spring Boot
-    build: ./taskboard-api
+services:
+  survey-web:                            # Angular + nginx
+    build: ./survey-web
+    image: survey-web:1.0.0
+    container_name: survey-web
+    ports: ["8080:80"]
+    depends_on:
+      survey-api: { condition: service_healthy }
+
+  survey-api:                            # Spring Boot
+    build: ./survey-api
+    image: survey-api:1.0.0
+    container_name: survey-api
     ports: ["8081:8080"]
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/taskboard
-      SPRING_DATASOURCE_USERNAME: appuser
-      SPRING_DATASOURCE_PASSWORD: apppw
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_DATASOURCE_URL: jdbc:mysql://survey-db:3306/dynamic_survey?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: survey
+      SPRING_DATASOURCE_PASSWORD: surveypw
     depends_on:
-      db: { condition: service_healthy }  # 等 db 真的能連線再啟動
+      survey-db: { condition: service_healthy }   # 等 DB 真的能連線；healthcheck → 下一頁
 ```
 
 <!--
-這份就是 TaskBoard 正式的 compose.yaml，之後每天開發都會用它。因為比較長，拆成兩頁，這頁先看 web 和 api。
+這份就是問卷系統的 compose.yaml，之後每天開發都會用它。因為比較長，拆成三頁，這頁先看前端和後端。
 
-web 用 `build: ./taskboard-web`，代表用那個目錄的 Dockerfile 現場建構，也就是上一章寫的 Multi-stage 版本，對外開放 8080。
+每個服務同時寫了 build 和 image。build 說「用這個目錄的 Dockerfile 現場建構」，image 則是建好之後要取的名字，所以建出來就是我們熟悉的 survey-api:1.0.0。container_name 讓容器名稱固定，不會被 Compose 加上專案前綴。
 
-api 是重點。連線字串直接寫 `jdbc:mysql://db:3306/taskboard`，這個 db 就是下一頁那個服務的名稱。注意 port 是 3306 不是 3307，3307 是映射給主機用的，容器之間走內部網路，用的是容器原本的 port。
+後端是重點。連線字串直接寫 survey-db 冒號 3306，survey-db 就是後面那個資料庫服務的名稱。注意 port 是 3306 不是 3307，3307 是映射給主機用的，容器之間走內部網路，用的是容器原本的 port。那些 SPRING 開頭的環境變數，就是第一章就在用的設定覆蓋，application.properties 完全不用改。
 
-那些 SPRING 開頭的環境變數，就是第三章講過的設定覆蓋規則。application.yml 完全不用改，換環境只要換 compose 檔。
-
-最後看 depends_on，條件寫的是 `service_healthy`，代表要等 db 真的能連線，才啟動 api。下一頁會看到 db 怎麼回報自己的健康狀態。
+最後看前端的 depends_on，條件是 survey-api 要 healthy。所以啟動順序是一條鏈：資料庫健康，後端才啟動；後端健康，前端才啟動。後端怎麼回報自己健康，下一頁看。
 -->
 
 ---
 
-# 完整範例：TaskBoard 三層架構（續）
+# 完整範例：後端的 healthcheck
 
 ```yaml
-services:
-  # ...（接上頁 web、api）
+  survey-api:
+    # ...（接上頁）
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 10s        # 每 10 秒檢查一次
+      retries: 10          # 連續失敗 10 次才判定 unhealthy
+      start_period: 60s    # 啟動後 60 秒內的失敗不算數
+```
 
-  db:                                    # MySQL
+| 欄位 | 意思 |
+| --- | --- |
+| `test` | 在**容器裡**執行的指令，exit code 0 = 健康 |
+| `127.0.0.1:8080` | 容器自己的 8080（不是主機映射的 8081） |
+| `wget` | Alpine 內建，不用額外安裝 curl |
+
+<!--
+這就是剛剛加的 actuator 派上用場的地方。
+
+test 是在容器裡面執行的指令，回傳 0 就代表健康。我們用 wget 打容器自己的 8080，注意不是 8081，8081 是主機那一側的 port，在容器裡面看不到。Alpine 版本的 Image 內建 wget，不需要另外安裝 curl。
+
+interval 是每十秒檢查一次，retries 是連續失敗十次才判定為 unhealthy。start_period 特別重要，Spring Boot 啟動要十幾二十秒，這六十秒裡的失敗都不算數，不然它還沒啟動完就被判定為不健康了。
+-->
+
+---
+
+# 完整範例：問卷系統三層架構（資料庫）
+
+```yaml
+  # ...（接上頁 survey-web、survey-api）
+
+  survey-db:                             # MySQL
     image: mysql:8.4
+    container_name: survey-db
+    ports: ["127.0.0.1:3307:3306"]       # 只開給本機的 DB 工具
     environment:
       MYSQL_ROOT_PASSWORD: rootpw
-      MYSQL_DATABASE: taskboard
-      MYSQL_USER: appuser
-      MYSQL_PASSWORD: apppw
+      MYSQL_DATABASE: dynamic_survey
+      MYSQL_USER: survey
+      MYSQL_PASSWORD: surveypw
     volumes:
-      - db-data:/var/lib/mysql
+      - survey-db-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
       interval: 5s
-      retries: 10
+      retries: 20
+      start_period: 30s
 
 volumes:
-  db-data:
+  survey-db-data:
 ```
 
 <!--
-接著看 db 和最下面的 volumes。
+接著看資料庫和最下面的 volumes。
 
-db 有兩個重點。第一，資料掛到名為 db-data 的 volume，容器刪掉重建，資料還在，這是第七章的主題。第二是 healthcheck，用 `mysqladmin ping` 每五秒問一次「可以接受連線了嗎」，最多問十次。
+先看 ports，前面多了 127.0.0.1，代表只有我們自己這台電腦能連 3307，同一個 Wi-Fi 的其他人連不進來。資料庫不應該對外開放，留著這個 port 只是方便我們用 DBeaver 查資料。
 
-回到上一頁的 depends_on。如果只寫服務名稱，Compose 只保證 db 容器啟動了，不保證 MySQL 已經初始化完成。加上 healthcheck 和 `service_healthy` 條件之後，Compose 會等到 db 的健康檢查通過，才啟動 api。這解決了第三章遇到的痛點，API 比資料庫早就緒就啟動失敗。
+資料掛到名為 survey-db-data 的 volume，容器刪掉重建，資料還在，這是第七章的主題。
 
-最下面的 volumes 區塊，要宣告 db-data，Compose 才知道要建立這個 volume。
+healthcheck 有兩個細節。第一，`-h 127.0.0.1` 不能寫成 localhost。MySQL 映像檔第一次初始化時，會先開一個只聽 socket 的暫時伺服器，寫 localhost 會走 socket，在初始化還沒完成時就回報健康，後端一連就失敗。寫 127.0.0.1 強制走 TCP，才是真正能連線。第二，`$$` 是 Compose 的跳脫寫法，代表把 `$` 原樣交給容器裡的 shell，讀容器自己的環境變數。
+
+回到上一頁的 depends_on。如果只寫服務名稱，Compose 只保證容器啟動了，不保證 MySQL 已經初始化完成。加上 healthcheck 和 `service_healthy` 條件之後，Compose 會等到健康檢查通過，才啟動後端。這解決了第三章遇到的痛點。
+-->
+
+---
+
+# 啟動！瀏覽器打開 localhost:8080
+
+```bash
+docker compose up -d --build
+docker compose ps
+# NAME         IMAGE              STATUS                   PORTS
+# survey-db    mysql:8.4          Up 1 minute (healthy)    127.0.0.1:3307->3306/tcp
+# survey-api   survey-api:1.0.0   Up 50 seconds (healthy)  0.0.0.0:8081->8080/tcp
+# survey-web   survey-web:1.0.0   Up 10 seconds (healthy)  0.0.0.0:8080->80/tcp
+```
+
+1. `http://localhost:8080` → 註冊帳號（教學版註冊即為 ADMIN）→ 進後台建立一份問卷並發布
+2. 登出，用首頁的問卷清單填一次問卷 → 回後台看統計圖表
+3. 對照：`curl http://localhost:8081/api/surveys/active` 直接打後端，也看得到剛發布的問卷
+
+<div class="mt-2 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+💡 第一次 <code>up</code> 要 build 兩個 Image、初始化 MySQL，約需 2～5 分鐘；之後再 <code>up</code> 幾秒就好。
+</div>
+
+<!--
+寫好之後，在 compose.yaml 所在的資料夾打 `docker compose up -d --build`，然後用 ps 看狀態。
+
+注意 STATUS 欄位後面括號裡的 healthy，這就是 healthcheck 的結果。三個服務會依序變成 healthy：資料庫最先，後端其次，前端最後，剛好就是 depends_on 那條鏈的順序。如果看到 starting，代表還在等，再等一下就好。
+
+三個都 healthy 之後，打開瀏覽器到 localhost 8080。註冊一個帳號，這個教學版的系統註冊就是管理員，所以可以直接進後台建立問卷、發布。再用首頁的清單填一次，回後台就能看到統計圖表。
+
+這就是第一次，整套問卷系統完全跑在容器裡。我們沒有在電腦上裝 MySQL、沒有開 IntelliJ、也沒有跑 ng serve。
 -->
 
 ---
@@ -414,20 +552,22 @@ db 有兩個重點。第一，資料掛到名為 db-data 的 volume，容器刪�
 
 | 情境 | 說明 |
 | --- | --- |
-| `depends_on` 的限制 | 單純列服務名稱只保證「容器啟動」，不保證 MySQL 已就緒；要搭配 `condition: service_healthy` |
-| API 啟動就掛掉 | 先看 `docker compose logs api`，`Communications link failure` 幾乎都是資料庫還沒 ready |
-| 環境變數管理密碼 | 正式環境改用 `.env` 檔搭配 `${VAR}`，不要把 `apppw` 寫死在 yaml 進版控 |
-| 資料庫資料保存 | 一定要用 `volumes` 掛載 `/var/lib/mysql`，否則 `down -v` 後資料全消失 |
+| `depends_on` 的限制 | 單純列服務名稱只保證「容器啟動」，不保證服務就緒；要搭配 `condition: service_healthy` |
+| 後端啟動就掛掉 | 先看 `docker compose logs survey-api`，`Communications link failure` 幾乎都是連線字串或資料庫沒 ready |
+| 前端一直 `starting` | 它在等 `survey-api` healthy；看後端 log，或確認有加 actuator |
+| 環境變數管理密碼 | 正式環境改用 `.env` 檔搭配 `${VAR}`，不要把 `surveypw` 寫死在 yaml 進版控 |
 | 改了 Java 沒生效 | `docker compose up -d` 不會自動重 build，要加 `--build` |
 
-> ⚠️ 敏感資訊（像上面範例裡的密碼）直接寫在 compose.yaml 只適合本地開發示範，正式環境請改用 `.env` 檔搭配 `${VAR}` 語法，或 Compose 的 `secrets` 機制。
+> ⚠️ 敏感資訊（像上面範例裡的密碼）直接寫在 compose.yaml 只適合本地開發示範，第八章會改用 `.env` 檔搭配 `${VAR}` 語法。
 
 <!--
 這一頁整理多容器範例的幾個實務眉角。
 
-第一個就是剛才講的 depends_on。單純列服務名稱，只保證容器啟動，不保證 MySQL 能連線，一定要搭配 healthcheck。如果 API 啟動就停掉，先看 api 的 log，出現 Communications link failure，幾乎都是資料庫還沒準備好。
+第一個就是剛才講的 depends_on。單純列服務名稱，只保證容器啟動，不保證服務能用，一定要搭配 healthcheck。如果後端啟動就停掉，先看它的 log，出現 Communications link failure，多半是連線字串寫錯，或資料庫還沒準備好。
 
-第二，密碼直接寫在 compose.yaml 裡，只適合本機開發和教學。正式環境要改用 `.env` 檔，第八章會完整示範。
+第三列是加了健康檢查之後的新狀況。前端如果一直卡在 starting，通常不是前端的問題，而是它在等後端變健康。這時候去看後端的 log，或確認 build.gradle 有沒有真的加上 actuator。
+
+密碼直接寫在 compose.yaml 裡，只適合本機開發和教學。正式環境要改用 `.env` 檔，第八章會完整示範。
 
 最後一列要特別提醒寫 Java 的同學。`docker compose up -d` 看到 Image 已經存在，就不會重新 build。改了 Java 再 up，跑的還是舊版程式。改了程式碼，一定要加 `--build`。
 -->
@@ -438,18 +578,20 @@ db 有兩個重點。第一，資料掛到名為 db-data 的 volume，容器刪�
 
 **難度：基礎**
 
-先把 TaskBoard 的資料庫從 `docker run` 搬進 Compose。請寫一份 `compose.yaml`：
+先把問卷系統的資料庫從 `docker run` 搬進 Compose。請寫一份 `compose.yaml`：
 
-1. 一個叫 `db` 的服務，使用 `mysql:8.4` 映像檔
+1. `name: dynamic-survey`，一個叫 `survey-db` 的服務，使用 `mysql:8.4` 映像檔
 2. 主機 `3307` 對應到容器 `3306`
-3. 帶入四個環境變數：`MYSQL_ROOT_PASSWORD=rootpw`、`MYSQL_DATABASE=taskboard`、`MYSQL_USER=appuser`、`MYSQL_PASSWORD=apppw`
-4. `docker compose up -d` 啟動後，用 `docker compose exec db mysql -uappuser -papppw taskboard` 確認能連進去
+3. 帶入四個環境變數：`MYSQL_ROOT_PASSWORD=rootpw`、`MYSQL_DATABASE=dynamic_survey`、`MYSQL_USER=survey`、`MYSQL_PASSWORD=surveypw`
+4. `docker compose up -d` 啟動後，用 `docker compose exec survey-db mysql -usurvey -psurveypw dynamic_survey` 確認能連進去
 5. 對照一下：這份 YAML 跟第三章那行又臭又長的 `docker run`，內容其實一模一樣
 
 <!--
-接下來是練習一，難度基礎。我們把 TaskBoard 的資料庫從 `docker run` 搬進 Compose。
+接下來是練習一，難度基礎。我們把問卷系統的資料庫從 `docker run` 搬進 Compose。
 
-任務是寫一份只有 db 服務的 compose.yaml，設定 port 映射和四個環境變數，啟動後用 `docker compose exec` 連進資料庫確認。
+任務是寫一份只有資料庫服務的 compose.yaml，設定 port 映射和四個環境變數，啟動後用 `docker compose exec` 連進資料庫確認。
+
+如果第三章的 survey-db 容器還在，會跟 Compose 要建的同名容器衝突，先用 `docker rm -f survey-db` 刪掉。
 
 第五步是這題真正的用意。請大家把這份 YAML 跟第三章那行 `docker run` 逐項對照，想一想：`-p`、`-e` 和 Image 名稱，分別對應到 YAML 的哪個欄位？
 
@@ -463,16 +605,18 @@ db 有兩個重點。第一，資料掛到名為 db-data 的 volume，容器刪�
 # 練習題一：解題提示
 
 ```yaml
+name: dynamic-survey
 services:
-  db:
+  survey-db:
     image: mysql:8.4
+    container_name: survey-db
     ports:
       - "3307:3306"
     environment:
       MYSQL_ROOT_PASSWORD: rootpw
-      MYSQL_DATABASE: taskboard
-      MYSQL_USER: appuser
-      MYSQL_PASSWORD: apppw
+      MYSQL_DATABASE: dynamic_survey
+      MYSQL_USER: survey
+      MYSQL_PASSWORD: surveypw
 ```
 
 啟動與驗證：
@@ -480,18 +624,18 @@ services:
 ```bash
 docker compose up -d
 docker compose ps
-docker compose logs db | grep "ready for connections"
-docker compose exec db mysql -uappuser -papppw taskboard -e "show tables;"
+docker compose logs survey-db | grep "ready for connections"
+docker compose exec survey-db mysql -usurvey -psurveypw dynamic_survey -e "show tables;"
 ```
 
 <!--
 我們來看解答。
 
-回答剛才的問題，`-p` 變成 ports，`-e` 變成 environment，Image 名稱變成 image。Compose 不是新東西，只是把同樣的參數換個地方寫。差別在於寫在檔案裡，可以進版控、可以被 review，新同事 clone 下來就能用。
+回答剛才的問題，`-p` 變成 ports，`-e` 變成 environment，Image 名稱變成 image，`--name` 變成 container_name。Compose 不是新東西，只是把同樣的參數換個地方寫。差別在於寫在檔案裡，可以進版控、可以被 review，新同事 clone 下來就能用。
 
 ports 的寫法是主機 port 在左、容器 port 在右，順序不能顛倒，而且要加引號寫成字串。
 
-下面是啟動和驗證的指令。`docker compose ps` 會看到 db 是 running，log 裡找得到 ready for connections，最後一行 exec 能成功執行 SQL。
+下面是啟動和驗證的指令。`docker compose ps` 會看到 survey-db 是 running，log 裡找得到 ready for connections，最後一行 exec 能成功執行 SQL。這是全新的資料庫，所以 show tables 是空的，等後端連上來，JPA 才會建表。
 -->
 
 ---
@@ -500,90 +644,55 @@ ports 的寫法是主機 port 在左、容器 port 在右，順序不能顛倒�
 
 **難度：進階**
 
-把 TaskBoard 整套三層架構寫成一份 `compose.yaml`：
+把問卷系統整套三層架構寫成一份 `compose.yaml`（放在 `survey-api/`、`survey-web/` 的上一層）：
 
-1. `db` 服務：`mysql:8.4`，資料庫 `taskboard`，資料用 named volume `db-data` 掛在 `/var/lib/mysql`
-2. `api` 服務：用 `build: ./taskboard-api` 建置，對外開 `8081:8080`，透過**服務名稱**連線資料庫（不准出現 `localhost` 或 `host.docker.internal`）
-3. `web` 服務：用 `build: ./taskboard-web` 建置，對外開 `8080:80`
-4. 幫 `db` 加上 healthcheck，並讓 `api` 等到 `db` 健康之後才啟動
-5. 驗證：`docker compose logs api` 要看到 Spring Boot 正常啟動、沒有 `Communications link failure`
-6. 最後測試持久化：新增一筆任務 → `docker compose down`（不加 `-v`）→ `up -d` → 資料是否還在？
+1. `survey-db`：`mysql:8.4`，資料用 named volume `survey-db-data` 掛在 `/var/lib/mysql`，加上 healthcheck
+2. `survey-api`：先完成**程式修改 #3**（actuator），用 `build: ./survey-api` 建置，對外開 `8081:8080`，透過**服務名稱**連線資料庫（不准出現 `localhost` 或 `host.docker.internal`），加上 healthcheck
+3. `survey-web`：用 `build: ./survey-web` 建置，對外開 `8080:80`，等 `survey-api` 健康才啟動
+4. 驗證：三個服務都 `(healthy)`，瀏覽器 `localhost:8080` 註冊 → 建問卷 → 發布
+5. 最後測試持久化：`docker compose down`（不加 `-v`）→ `up -d` → 剛剛的帳號和問卷還在嗎？
 
 <!--
-練習二難度進階，把 TaskBoard 整套三層架構寫成一份 compose.yaml。
+練習二難度進階，把問卷系統整套三層架構寫成一份 compose.yaml。
 
-這題整合了本章所有重點，build、多服務、用服務名稱連線、healthcheck，還有 volume 持久化。
+這題整合了本章所有重點，build、多服務、用服務名稱連線、兩種 healthcheck，還有 volume 持久化。
 
-第二點特別禁止 localhost，這是最多人犯的錯。習慣性把 application.yml 裡的 localhost 照抄過來，API 就會一直連不上。
+第二點特別禁止 localhost，這是最多人犯的錯。習慣性把 application.properties 裡的 localhost 照抄過來，後端就會一直連不上。
 
-第六步請大家想一想：新增一筆任務後，`docker compose down` 再 `up`，資料還會在嗎？對照第三章練習二那個「容器一刪資料就沒了」的問題，這次有什麼不同？
+第五步請大家想一想：down 再 up，帳號和問卷還會在嗎？對照第三章練習二那個「容器一刪資料就沒了」的問題，這次有什麼不同？
 
 我們先暫停一下，自己動手試試看。
 
-【講師】給大家十到十五分鐘，提醒 down 不要加 -v。
+【講師】給大家十到十五分鐘，提醒 down 不要加 -v；卡住的同學可以對照 example/compose.yaml。
 -->
 
 ---
 
 # 練習題二：解題提示
 
-```yaml
-services:
-  web:
-    build: ./taskboard-web
-    ports: ["8080:80"]
-    depends_on: [api]
-  api:
-    build: ./taskboard-api
-    ports: ["8081:8080"]
-    environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/taskboard
-      SPRING_DATASOURCE_USERNAME: appuser
-      SPRING_DATASOURCE_PASSWORD: apppw
-    depends_on:
-      db: { condition: service_healthy }
+完整解答就是前面「完整範例」三頁的組合（也是課程 repo `example/compose.yaml` 的雛形）。對照檢查：
+
+| 檢查點 | 正確寫法 |
+| --- | --- |
+| 後端連資料庫 | `jdbc:mysql://survey-db:3306/dynamic_survey?...`（服務名稱 + 容器內 port 3306） |
+| 啟動順序 | `survey-web` → 等 `survey-api` healthy → 等 `survey-db` healthy |
+| 後端健康檢查 | `wget -qO- http://127.0.0.1:8080/actuator/health`（要先加 actuator） |
+| DB 健康檢查 | `mysqladmin ping -h 127.0.0.1 ...`（不能寫 localhost） |
+| 資料持久化 | `survey-db-data:/var/lib/mysql`，且最下面 `volumes:` 有宣告 |
+
+```bash
+docker compose up -d --build && docker compose ps     # 三個都 (healthy)
+docker compose down && docker compose up -d            # 不加 -v → 問卷還在
 ```
 
 <!--
-我們來看解答，一樣分兩頁，這頁是 web 和 api。
+我們來看解答。完整的檔案就是前面完整範例那三頁拼起來，這裡用一張檢查表對照最容易錯的地方。
 
-web 和 api 都用 build 指定目錄，ports 分別是 8080 和 8081。api 的連線字串，主機名稱寫服務名稱 db，port 用容器內部的 3306，完全沒有出現 localhost。
+後端的連線字串，主機名稱寫服務名稱 survey-db，port 用容器內部的 3306，完全沒有出現 localhost。兩個 depends_on 都用 `service_healthy`，串成資料庫、後端、前端的啟動鏈。
 
-depends_on 用 `service_healthy` 條件，讓 api 等 db 健康之後才啟動。下一頁的 db 就要負責提供這個 healthcheck。
--->
+回答第五步的問題。因為資料存在 volume 裡，down 不加 `-v` 只會移除容器，volume 還在。重新 up 之後，用剛才的帳號登入，問卷完整還在。這就是跟第三章最大的差別。
 
----
-
-# 練習題二：解題提示（續）
-
-```yaml
-services:
-  # ...（接上頁 web、api）
-  db:
-    image: mysql:8.4
-    environment:
-      MYSQL_DATABASE: taskboard
-      MYSQL_ROOT_PASSWORD: rootpw
-      MYSQL_USER: appuser
-      MYSQL_PASSWORD: apppw
-    volumes: [db-data:/var/lib/mysql]
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
-      interval: 5s
-      retries: 10
-
-volumes:
-  db-data:
-```
-
-<!--
-這頁是 db 和 volumes。
-
-db 加上 healthcheck，資料掛在 db-data 這個 volume 的 `/var/lib/mysql`，最下面宣告 volumes。
-
-回答第六步的問題。因為資料存在 volume 裡，down 不加 `-v` 只會移除容器，volume 還在。重新 up 之後，前端頁面上的任務清單完整還在。這就是跟第三章最大的差別。
-
-有兩個常見錯誤。一是忘記在最下面宣告 db-data，Compose 會直接報錯。二是掛載路徑打錯，MySQL 的資料目錄是 `/var/lib/mysql`，路徑錯了資料一樣不會被保存，而且要到下次重建才會發現。
+有兩個常見錯誤。一是忘記在最下面宣告 survey-db-data，Compose 會直接報錯。二是掛載路徑打錯，MySQL 的資料目錄是 `/var/lib/mysql`，路徑錯了資料一樣不會被保存，而且要到下次重建才會發現。
 -->
 
 ---
@@ -636,7 +745,7 @@ layout: end
 有任何問題嗎？
 
 <!--
-這一章我們把 TaskBoard 三個服務寫進同一份 compose.yaml，從此一行指令就能啟動整套環境。
+這一章我們幫後端加上健康檢查，把問卷系統三個服務寫進同一份 compose.yaml，從此一行指令就能啟動整套環境。
 
 建議大家把練習二的 compose.yaml 留在專案裡，接下來幾章都會在這份檔案上繼續修改。我們下一章見。
 

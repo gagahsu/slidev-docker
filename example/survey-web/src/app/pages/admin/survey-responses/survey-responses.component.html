@@ -1,0 +1,53 @@
+<div class="apple-page apple-page--narrow">
+  <a class="apple-back-link" routerLink="/admin">
+    <mat-icon>chevron_left</mat-icon> 返回問卷管理
+  </a>
+
+  <div class="apple-page-header">
+    <div>
+      <p class="apple-eyebrow">回收明細</p>
+      <h1 class="apple-title">問卷回饋</h1>
+      <p class="apple-subtitle">檢視所有填寫者的提交紀錄與個別作答內容。</p>
+    </div>
+  </div>
+
+  <div class="apple-table-wrap">
+    <div class="apple-table-scroll">
+      <table mat-table [dataSource]="responses()">
+        <ng-container matColumnDef="index">
+          <th mat-header-cell *matHeaderCellDef>編號</th>
+          <td mat-cell *matCellDef="let r; let i = index" class="col-index">#{{ i + 1 }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="userName">
+          <th mat-header-cell *matHeaderCellDef>姓名</th>
+          <td mat-cell *matCellDef="let r" class="col-name">{{ r.userName }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="submittedAt">
+          <th mat-header-cell *matHeaderCellDef>填寫時間</th>
+          <td mat-cell *matCellDef="let r" class="col-date">{{ r.submittedAt | date:'yyyy-MM-dd HH:mm' }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="actions">
+          <th mat-header-cell *matHeaderCellDef class="text-right">觀看回覆</th>
+          <td mat-cell *matCellDef="let r" class="text-right">
+            <a [routerLink]="['/history', r.responseId]" class="apple-link view-link">
+              前往 <mat-icon>chevron_right</mat-icon>
+            </a>
+          </td>
+        </ng-container>
+
+        <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+        <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        <tr class="mat-row" *matNoDataRow>
+          <td class="mat-cell table-empty" colspan="4">目前還沒有人填寫這份問卷。</td>
+        </tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="responses-footer">
+    <button mat-stroked-button type="button" routerLink="/admin">返回問卷管理</button>
+  </div>
+</div>

@@ -1,0 +1,53 @@
+<div class="apple-page apple-page--narrow">
+  <div class="apple-page-header">
+    <div>
+      <p class="apple-eyebrow">個人中心</p>
+      <h1 class="apple-title">我的填寫紀錄</h1>
+      <p class="apple-subtitle">檢視您過去提交過的問卷與作答明細。</p>
+    </div>
+  </div>
+
+  @if (history().length > 0) {
+    <div class="apple-table-wrap">
+      <div class="apple-table-scroll">
+        <table mat-table [dataSource]="history()">
+          <ng-container matColumnDef="index">
+            <th mat-header-cell *matHeaderCellDef>編號</th>
+            <td mat-cell *matCellDef="let h; let i = index" class="col-index">#{{ i + 1 }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="surveyTitle">
+            <th mat-header-cell *matHeaderCellDef>問卷名稱</th>
+            <td mat-cell *matCellDef="let h" class="col-title">{{ h.surveyTitle }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="submittedAt">
+            <th mat-header-cell *matHeaderCellDef>提交時間</th>
+            <td mat-cell *matCellDef="let h" class="col-date">{{ h.submittedAt | date:'yyyy-MM-dd HH:mm' }}</td>
+          </ng-container>
+
+          <ng-container matColumnDef="actions">
+            <th mat-header-cell *matHeaderCellDef class="text-right">操作</th>
+            <td mat-cell *matCellDef="let h" class="text-right">
+              <a class="apple-link view-link" [routerLink]="['/history', h.responseId]" title="查看作答內容">
+                查看作答 <mat-icon>chevron_right</mat-icon>
+              </a>
+            </td>
+          </ng-container>
+
+          <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+          <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        </table>
+      </div>
+    </div>
+  } @else {
+    <div class="apple-empty-state">
+      <mat-icon>history</mat-icon>
+      <h3>目前尚未有填寫紀錄</h3>
+      <p>探索進行中的問卷並完成提交，紀錄將會自動保存於此。</p>
+      <button mat-raised-button color="primary" type="button" routerLink="/home">
+        瀏覽開放問卷
+      </button>
+    </div>
+  }
+</div>

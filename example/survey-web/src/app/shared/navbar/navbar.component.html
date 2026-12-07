@@ -1,0 +1,46 @@
+<header class="apple-nav">
+  <div class="apple-nav__inner">
+    <a class="apple-nav__brand" routerLink="/home">
+      <span class="apple-nav__brand-icon">
+        <mat-icon>assignment</mat-icon>
+      </span>
+      <span class="apple-nav__brand-text">動態問卷系統</span>
+    </a>
+
+    <nav class="apple-nav__links" aria-label="主要導覽">
+      <a class="apple-nav__link" routerLink="/home" routerLinkActive="is-active">首頁</a>
+      <a class="apple-nav__link" routerLink="/surveys" routerLinkActive="is-active">問卷查詢</a>
+      @if (authService.currentUser()) {
+        <a class="apple-nav__link" routerLink="/admin" routerLinkActive="is-active">問卷管理</a>
+        <a class="apple-nav__link" routerLink="/history" routerLinkActive="is-active">我的紀錄</a>
+      }
+    </nav>
+
+    <div class="apple-nav__actions">
+      <button
+        mat-icon-button
+        type="button"
+        class="apple-nav__theme-btn"
+        (click)="toggleTheme()"
+        [attr.aria-label]="themeService.isDark() ? '切換為淺色模式' : '切換為深色模式'"
+        [title]="themeService.isDark() ? '切換為淺色模式' : '切換為深色模式'">
+        <mat-icon>{{ themeService.isDark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
+      </button>
+
+      @if (authService.currentUser()) {
+        <span class="apple-nav__user">
+          <mat-icon>person_outline</mat-icon>
+          <span>{{ authService.currentUser()?.name }}</span>
+        </span>
+        <button mat-stroked-button type="button" class="apple-nav__btn" (click)="logout()">
+          登出
+        </button>
+      } @else {
+        <a class="apple-nav__link apple-nav__login" routerLink="/login" routerLinkActive="is-active">登入</a>
+        <button mat-raised-button color="primary" type="button" class="apple-nav__btn" routerLink="/register">
+          註冊
+        </button>
+      }
+    </div>
+  </div>
+</header>

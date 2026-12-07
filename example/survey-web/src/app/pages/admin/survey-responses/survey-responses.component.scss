@@ -1,0 +1,37 @@
+.col-index {
+  width: 80px;
+  color: var(--apple-text-tertiary) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.col-name {
+  font-weight: 500;
+}
+
+.col-date {
+  color: var(--apple-text-secondary) !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.view-link {
+  justify-content: flex-end;
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.table-empty {
+  padding: 48px 20px !important;
+  text-align: center;
+  color: var(--apple-text-secondary) !important;
+}
+
+.responses-footer {
+  margin-top: 24px;
+  display: flex;
+  justify-content: center;
+}

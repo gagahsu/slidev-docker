@@ -44,11 +44,13 @@ style: |
 <!--
 歡迎來到第四章，Dockerfile。
 
-前面幾章用的 Image 都是別人做好的。如果我們想把 TaskBoard 的後端和前端，打包成自己的 Image，就要靠 Dockerfile。
+前面幾章用的 Image 都是別人做好的。如果我們想把問卷系統的後端和前端，打包成自己的 Image，就要靠 Dockerfile。
 
 我們可以把 Dockerfile 想成一份寫下來的食譜，`docker build` 照著做，任何人在任何地方都會做出同一個 Image。
 
-學完這一章，我們就能為 TaskBoard 前後端各寫一份精簡又安全的 Dockerfile。
+不過在打包前端之前，我們得先動一下程式碼，這是整門課第一次改專案。
+
+學完這一章，我們就能為問卷系統前後端各寫一份精簡又安全的 Dockerfile。
 -->
 
 ---
@@ -62,13 +64,50 @@ layout: default
 - **Dockerfile 常用指令** — FROM / COPY / RUN / CMD / ENTRYPOINT / EXPOSE / ENV
 - **docker build 與 Layer Cache** — 建構流程、快取命中與失效
 - **Multi-stage Build 與 .dockerignore** — 縮小映像檔、排除無關檔案
+- **容器化前的程式修改** — 前端 API 網址改相對路徑、加 `proxy.conf.json`
 - **練習題** — 從一份 Dockerfile 到最佳化
 - **總結**
 
 </div>
 
 <!--
-這一章分成三部分。第一部分是 Dockerfile 最常用的幾個指令。第二部分看 `docker build` 怎麼運作，以及會直接影響 build 速度的 Layer Cache。第三部分是兩個進階技巧，Multi-stage Build 讓 Image 變小，.dockerignore 避免把不需要的檔案送進去。最後有兩題練習。
+這一章分成三部分。第一部分是 Dockerfile 最常用的幾個指令。第二部分看 `docker build` 怎麼運作，以及會直接影響 build 速度的 Layer Cache。第三部分是兩個進階技巧，Multi-stage Build 讓 Image 變小，.dockerignore 避免把不需要的檔案送進去。打包前端之前，我們要先改兩個地方的程式碼，讓前端在容器裡也能找到後端。最後有兩題練習。
+-->
+
+---
+
+# 開始前：整理容器化專案的資料夾
+
+把 Ch47 的兩個專案複製到同一個新資料夾，改成「服務名稱」：
+
+```
+dynamic-survey-docker/          ← 新建，之後 compose.yaml 也放這裡
+├── survey-api/                 ← 複製原本的 dynamic-survey/（Spring Boot）
+│   ├── gradlew、gradle/、build.gradle、settings.gradle、src/
+│   ├── Dockerfile              ← 本章新增
+│   └── .dockerignore           ← 本章新增
+└── survey-web/                 ← 複製原本的 frontend/（Angular）
+    ├── package.json、angular.json、src/
+    ├── proxy.conf.json         ← 本章新增（程式修改 #2）
+    ├── nginx.conf              ← 本章新增（第六章詳解）
+    ├── Dockerfile              ← 本章新增
+    └── .dockerignore           ← 本章新增
+```
+
+<div class="mt-2 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+💡 資料夾名稱 = Image 名稱 = 之後 Compose 的服務名稱，一個名字走天下。參考解答在課程 repo 的 <code>example/</code>。
+</div>
+
+<!--
+寫 Dockerfile 之前，先把專案的資料夾整理好。
+
+Ch47 的時候，後端資料夾叫 dynamic-survey，前端叫 frontend。這一章開始，我們新建一個資料夾，把兩個專案複製進去，分別改名成 survey-api 和 survey-web。
+
+為什麼要改名？因為之後 Image 叫 survey-api，容器叫 survey-api，Compose 的服務也叫 survey-api，連其他容器找它用的網路名稱都是 survey-api。資料夾也用同一個名字，整門課從頭到尾只要記一組名字，不會搞混。
+
+圖上標著「本章新增」的檔案，就是這一章要一個一個寫出來的。寫的過程如果卡住，可以對照課程 repo 裡 example 資料夾的參考解答，那份是實際 build 過、跑過的版本。
+
+另外記得用複製的，不要直接搬走原本的專案，萬一改壞了還有原版可以對照。
 -->
 
 ---
@@ -90,20 +129,20 @@ Dockerfile 是一份純文字檔案，裡面一行一行寫著「怎麼組出一
 
 「Dockerfile 是食譜的文字版：照著步驟做，就能在任何地方做出一模一樣的 image。」
 
-先看最陽春的版本：把 Gradle 已經打包好的 `taskboard-api.jar` 塞進 image 裡跑起來。
+先看最陽春的版本：把 Gradle 已經打包好的 `app.jar` 塞進 image 裡跑起來。
 
 ```dockerfile
-# taskboard-api/Dockerfile（第一版，之後會再改良）
+# survey-api/Dockerfile（第一版，之後會再改良）
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-COPY build/libs/taskboard-api-1.0.0.jar app.jar
+COPY build/libs/dynamic-survey-0.0.1-SNAPSHOT.jar app.jar
 EXPOSE 8080
 CMD ["java", "-jar", "app.jar"]
 ```
 
 ```bash
-./gradlew bootJar                       # 先在本機打包出 jar
-docker build -t taskboard-api:1.0.0 .   # 再包成 image
+./gradlew bootJar                    # 先在本機打包出 jar（survey-api/ 目錄下）
+docker build -t survey-api:1.0.0 .   # 再包成 image
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
@@ -152,7 +191,7 @@ ENV 則是設定環境變數，build 和容器執行時都會生效。
 
 # Dockerfile 常用指令 — 範例
 
-把七個指令都用上，寫一份比較完整的 `taskboard-api` Dockerfile：
+把七個指令都用上，寫一份比較完整的 `survey-api` Dockerfile：
 
 ```dockerfile
 FROM eclipse-temurin:21-jre-alpine
@@ -160,7 +199,7 @@ ENV APP_HOME=/app
 ENV SPRING_PROFILES_ACTIVE=prod
 WORKDIR $APP_HOME
 RUN addgroup -S app && adduser -S app -G app
-COPY build/libs/taskboard-api-1.0.0.jar app.jar
+COPY build/libs/dynamic-survey-0.0.1-SNAPSHOT.jar app.jar
 USER app
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
@@ -172,7 +211,7 @@ CMD ["--server.port=8080"]
 </div>
 
 <!--
-這一頁把七個指令放在一起，寫一份比較完整的 `taskboard-api` Dockerfile。
+這一頁把七個指令放在一起，寫一份比較完整的 `survey-api` Dockerfile。
 
 先看第二個 ENV，`SPRING_PROFILES_ACTIVE=prod`。它讓 Image 預設啟用 prod 的設定檔。因為只是預設值，`docker run` 時加 `-e` 就能蓋掉，同一個 Image 可以用在不同環境。
 
@@ -226,11 +265,11 @@ class: flex flex-col justify-center items-center text-center
 「docker build 會把 Dockerfile 逐行讀進去，每一行變成一個 layer（層），疊起來組成最終的 image。」
 
 ```bash
-# 在 taskboard-api/ 目錄下執行
-docker build -t taskboard-api:1.0.0 .
+# 在 survey-api/ 目錄下執行
+docker build -t survey-api:1.0.0 .
 
 # 指定不同檔名的 Dockerfile（單一 repo 放多個服務時常見）
-docker build -f Dockerfile.web -t taskboard-web:1.0.0 ./taskboard-web
+docker build -f Dockerfile.web -t survey-web:1.0.0 ./survey-web
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
@@ -320,7 +359,7 @@ RUN ./gradlew bootJar --no-daemon
 | `--no-cache` | 建構時強制忽略所有快取，從頭重新跑一次 |
 
 ```bash
-docker build --no-cache -t taskboard-api:1.0.0 .
+docker build --no-cache -t survey-api:1.0.0 .
 ```
 
 <!--
@@ -328,7 +367,7 @@ docker build --no-cache -t taskboard-api:1.0.0 .
 
 「把常變動的指令放後面，把穩定不變的指令放前面，快取效益才會最大。」
 
-TaskBoard 的前後端剛好是同一個模式。後端的 build.gradle 對應前端的 package.json，都是很少改的依賴清單。後端的 Java 原始碼對應前端的 TypeScript，都是天天改的。所以順序都一樣，先複製清單、安裝依賴，再複製原始碼、編譯。
+問卷系統的前後端剛好是同一個模式。後端的 build.gradle 對應前端的 package.json，都是很少改的依賴清單。後端的 Java 原始碼對應前端的 TypeScript，都是天天改的。所以順序都一樣，先複製清單、安裝依賴，再複製原始碼、編譯。
 
 至於 `--no-cache`，會強制忽略所有快取，從頭跑一次。通常用在懷疑快取有問題的時候，例如明明改了設定卻沒生效，或是 CI 要確保完全乾淨的建構。平常開發不要加，加了就完全沒有加速效果。
 -->
@@ -371,68 +410,189 @@ class: flex flex-col justify-center items-center text-center
 
 ---
 
-# Multi-stage Build — taskboard-api
+# Multi-stage Build — survey-api
 
 ```dockerfile
-# ---- 第一階段：用 Gradle 編譯，本機不需要裝 JDK ----
-FROM gradle:8.10-jdk21 AS build
-WORKDIR /src
+# ---- 第一階段：JDK + 專案自帶的 ./gradlew 編譯 ----
+FROM eclipse-temurin:21-jdk-alpine AS build
+WORKDIR /workspace
 COPY gradlew settings.gradle build.gradle ./
-COPY gradle ./gradle
-RUN ./gradlew dependencies --no-daemon
-COPY src ./src
-RUN ./gradlew bootJar --no-daemon
+COPY gradle gradle
+RUN chmod +x gradlew && ./gradlew dependencies --no-daemon > /dev/null
+COPY src src
+RUN ./gradlew bootJar -x test --no-daemon
 
 # ---- 第二階段：只留 JRE 跟打包好的 jar ----
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-RUN addgroup -S app && adduser -S app -G app
-COPY --from=build /src/build/libs/*.jar app.jar
+RUN addgroup -S app && adduser -S app -G app \
+    && mkdir -p /app/logs && chown app:app /app/logs
+COPY --from=build /workspace/build/libs/dynamic-survey-0.0.1-SNAPSHOT.jar app.jar
 USER app
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-💡 <b>成果：</b> 建構階段的 <code>gradle:8.10-jdk21</code> 約 800MB，但最終 image 只有 <b>約 200MB</b> — 完整 JDK、Gradle、原始碼、依賴快取全部留在第一階段，不會進到成品裡。
+💡 <b>成果：</b> 建構階段的 <code>eclipse-temurin:21-jdk-alpine</code> 約 800MB，但最終 image 約 <b>400MB</b>（Docker Desktop 顯示值，含 JRE 與 Spring Boot 全部依賴）— 完整 JDK、Gradle、原始碼、依賴快取全部留在第一階段，不會進到成品裡。
 </div>
 
 <!--
 這一頁是整章的重點，也是之後會直接放進專案裡用的 Dockerfile。
 
-第一階段用 `gradle:8.10-jdk21`，裡面有完整的 JDK 和 Gradle，所以編譯整個搬進容器裡做。不管誰的電腦或 CI 伺服器，只要有 Docker 就能 build，不用再擔心本機的 JDK 版本。中間幾行就是剛才講的快取排序。
+第一階段用 `eclipse-temurin:21-jdk-alpine`，裡面有完整的 JDK。注意我們沒有用 gradle 官方 Image，而是用專案自帶的 `./gradlew`，Gradle Wrapper 會自己下載 `gradle-wrapper.properties` 指定的版本，跟大家本機開發用的版本一模一樣。不管誰的電腦或 CI 伺服器，只要有 Docker 就能 build，不用再擔心本機的 JDK 版本。中間幾行就是剛才講的快取排序。
+
+`chmod +x gradlew` 是給 Windows 同學的保險。在 Windows 上 clone 下來的專案，gradlew 常常會掉了執行權限，到 Linux 容器裡就會出現 Permission denied。`-x test` 則是 build Image 時先跳過測試，測試交給 CI 去跑。
 
 第二階段是關鍵。重新從 `eclipse-temurin:21-jre-alpine` 開始，注意是 jre 不是 jdk，我們只需要執行，不需要編譯器。再用 `COPY --from=build` 把第一階段產出的 jar 拿過來。
 
-結果是，第一階段將近 1GB 的 JDK、Gradle、依賴快取和原始碼，全部留在原地。最終 Image 只有大約 200MB。Image 越小，push、pull、部署都越快，裡面沒有編譯器和原始碼，也更安全。
+結果是，第一階段的 JDK、Gradle、依賴快取和原始碼，全部留在原地。最終 Image 只有 JRE 和一支 jar。Image 越小，push、pull、部署都越快，裡面沒有編譯器和原始碼，也更安全。
 
-要注意 `*.jar` 這個寫法，前提是 build 目錄底下只有一支 jar。如果 Gradle 也產出了 plain jar，要在 build.gradle 把它關掉，不然可能複製到錯的那支。
+jar 的檔名來自 build.gradle 的專案名稱和 version，也就是 `dynamic-survey-0.0.1-SNAPSHOT.jar`，複製進來時統一改名成 `app.jar`，之後啟動指令就不用跟著版本號改。
+
+第二階段還順手建好 `/app/logs` 目錄並交給 app 使用者，這是為第七章掛 log Volume 預先準備的。
 -->
 
 ---
 
-# Multi-stage Build — taskboard-web
+# 打包前端之前：為什麼一定要改程式？
+
+原本 `auth.service.ts`、`survey.service.ts` 把後端網址寫死：
+
+```ts
+private readonly API_URL = 'http://localhost:8080/api/auth';
+```
+
+<div class="grid grid-cols-2 gap-4 text-sm">
+<div class="p-3 rounded" style="background:#fff8e6; border-left:4px solid #e3b341;">
+<b>問題</b><br/>
+Angular 程式是在<b>使用者的瀏覽器</b>裡執行。瀏覽器裡的 <code>localhost</code> 是<b>使用者自己的電腦</b>，不是後端容器 → 部署到任何主機都連不到。
+</div>
+<div class="p-3 rounded" style="background:#e6f7f2; border-left:4px solid #5eada0;">
+<b>解法</b><br/>
+改成<b>相對路徑</b> <code>/api/...</code>：頁面從哪裡來，API 就打回哪裡。由 nginx（第六章）把 <code>/api</code> 轉給 <code>survey-api</code>，前後端<b>同源</b>。
+</div>
+</div>
+
+<!--
+在打包前端之前，我們要先處理一個問題，這也是這門課第一次需要改專案的程式碼。
+
+大家打開 `auth.service.ts` 和 `survey.service.ts`，後端的網址是寫死的 localhost 8080。開發的時候沒問題，因為前後端都在自己電腦上。
+
+但是要注意，Angular 的程式不是跑在伺服器上，而是被下載到使用者的瀏覽器裡執行。瀏覽器看到 localhost，會去找使用者自己的電腦。使用者的電腦上當然沒有我們的後端，所以一部署出去，所有 API 都會失敗。
+
+解法是改成相對路徑，只寫 `/api/auth`，不寫主機和 port。瀏覽器會自動打回「這個頁面是從哪裡來的」那台主機。頁面是 nginx 給的，API 請求就也送到 nginx，再由 nginx 轉給後端容器。這樣前端和後端看起來是同一個來源，第六章還會看到，這讓我們連 CORS 都不用改。
+-->
+
+---
+
+# 程式修改 #1：API 網址改相對路徑
+
+```ts {2,6-7}
+// src/app/services/auth.service.ts
+private readonly API_URL = '/api/auth';            // 原本 'http://localhost:8080/api/auth'
+...
+return this.http.get<any>(`/api/users/profile?t=${Date.now()}`)   // 第 62 行也要改
+
+// src/app/services/survey.service.ts
+private readonly ADMIN_API_URL = '/api/admin/surveys';   // 原本 'http://localhost:8080/api/admin/surveys'
+private readonly PUBLIC_API_URL = '/api/surveys';        // 原本 'http://localhost:8080/api/surveys'
+```
+
+<div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+💡 <b>檢查有沒有漏改：</b> 在 <code>survey-web/</code> 下搜尋 <code>localhost:8080</code>，<code>src/</code> 裡應該一筆都不剩。
+</div>
+
+<!--
+具體要改的地方有四處，分布在兩個檔案。
+
+`auth.service.ts` 有兩個地方，一個是最上面的 API_URL，另一個比較容易漏掉，是第 62 行取得個人資料的那個網址，它沒有用 API_URL 常數，而是直接寫在字串裡。
+
+`survey.service.ts` 則是 ADMIN 和 PUBLIC 兩個常數。
+
+改法都一樣，把前面的 `http://localhost:8080` 整段拿掉，只留下 `/api` 開頭的路徑。
+
+改完之後，用編輯器全域搜尋 `localhost:8080`，src 底下應該一筆都不剩，這樣才算改乾淨。
+-->
+
+---
+
+# 程式修改 #2：本機開發用 proxy.conf.json
+
+改成相對路徑後，`ng serve`（:4200）會把 `/api` 打到自己身上 → 404。加一個開發用代理：
+
+<div class="grid grid-cols-2 gap-4">
+<div>
+
+```json
+// survey-web/proxy.conf.json（新增）
+{
+  "/api": {
+    "target": "http://localhost:8080",
+    "secure": false,
+    "changeOrigin": true
+  }
+}
+```
+
+</div>
+<div>
+
+```jsonc
+// angular.json 的 serve 區塊
+"serve": {
+  "builder": "...:dev-server",
+  "options": {
+    "proxyConfig": "proxy.conf.json"  // ← 新增
+  },
+  // configurations 不變
+}
+```
+
+</div>
+</div>
+
+| 環境 | 誰負責把 `/api` 轉給後端 |
+| --- | --- |
+| 本機開發 `ng serve` | `proxy.conf.json` → `localhost:8080` |
+| 容器 `survey-web` | `nginx.conf` → `survey-api:8080`（第六章） |
+
+<!--
+改成相對路徑之後，會出現一個新問題：本機開發怎麼辦？
+
+我們用 `ng serve` 開發的時候，頁面是從 4200 來的。相對路徑 `/api` 就會打到 4200 自己身上，而 4200 是 Angular 的開發伺服器，它不認識 /api，直接回 404。
+
+解法是 Angular CLI 內建的代理功能。新增一個 `proxy.conf.json`，告訴開發伺服器：看到 /api 開頭的請求，就轉給 localhost 的 8080。再到 angular.json 的 serve 區塊，加上 proxyConfig 指向這個檔案。
+
+改完重新 `ng serve`，開發體驗跟原本一模一樣。
+
+看最下面這張表，同一份前端程式碼，在兩個環境由不同的角色負責轉發。本機開發靠 proxy.conf.json，容器裡靠 nginx。前端程式本身完全不用知道後端在哪裡，這就是改相對路徑的好處。
+-->
+
+---
+
+# Multi-stage Build — survey-web
 
 Angular 更適合 multi-stage：Node 只在建構時需要，跑起來根本用不到。
 
 ```dockerfile
 # ---- 第一階段：用 Node 編譯 Angular ----
-FROM node:20-alpine AS build
-WORKDIR /src
+FROM node:22-alpine AS build
+WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build          # 產出到 dist/taskboard-web/browser
+RUN npx ng build --configuration production   # 產出到 dist/frontend/browser
 
 # ---- 第二階段：只留 nginx 跟靜態檔 ----
 FROM nginx:1.27-alpine
-COPY --from=build /src/dist/taskboard-web/browser /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist/frontend/browser /usr/share/nginx/html
 EXPOSE 80
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-💡 <b>成果：</b> 建構階段含 <code>node_modules</code> 動輒 <b>1GB 以上</b>，最終 image 只有 nginx 加幾 MB 的靜態檔，<b>約 50MB</b>。
+💡 <b>成果：</b> 建構階段含 <code>node_modules</code> 動輒 <b>1GB 以上</b>，最終 image 只有 nginx 加幾 MB 的靜態檔，<b>約 76MB</b>。<code>nginx.conf</code>（反向代理 <code>/api</code>）第六章詳細講。
 </div>
 
 <!--
@@ -440,11 +600,13 @@ EXPOSE 80
 
 Angular 專案的 node_modules 動輒幾百 MB 到 1GB。但這些只有編譯時需要，編譯完就是一堆 HTML、CSS、JS 靜態檔，執行時完全用不到 Node。
 
-所以第一階段用 node 執行 `npm ci` 和 `npm run build`，第二階段直接換成 nginx，只把 dist 底下的產出物複製到 nginx 的網站目錄。最終 Image 大約 50MB，裡面連 Node 都沒有。
+所以第一階段用 node 執行 `npm ci` 和 `npm run build`，第二階段直接換成 nginx，只把 dist 底下的產出物複製到 nginx 的網站目錄。最終 Image 大約七十幾 MB，裡面連 Node 都沒有。
+
+那份 `nginx.conf` 負責把 `/api` 開頭的請求轉給後端，內容第六章會一行一行講，這裡先照抄 example 裡的版本。
 
 注意這裡用的是 `npm ci`，不是 `npm install`。ci 會嚴格照著 lock 檔安裝，版本完全固定，每次 build 結果都一樣。容器建構一律用 ci。
 
-另外 dist 路徑有版本差異，Angular 17 之後多了一層 browser。路徑寫錯的話，build 會成功，但打開網頁只會看到 nginx 的預設頁面。
+另外 dist 路徑要特別注意。資料夾名稱來自 angular.json 的專案名稱，我們的專案叫 frontend；Angular 17 之後還多了一層 browser，所以是 `dist/frontend/browser`。路徑寫錯的話，build 會成功，但打開網頁只會看到 nginx 的預設頁面。
 -->
 
 ---
@@ -466,7 +628,7 @@ Angular 專案的 node_modules 動輒幾百 MB 到 1GB。但這些只有編譯�
 
 「.dockerignore 用來排除不需要送進建構上下文的檔案」，寫法跟大家熟悉的 .gitignore 幾乎一樣。
 
-為什麼需要它？前面說過，`docker build` 會把整個目錄送進建構上下文。TaskBoard 前端的 node_modules 動輒 1GB，後端的 .gradle 和 build 目錄也有幾百 MB。這些全部送進去，光是傳送就要等好幾十秒，而且進去之後，第一階段還會重新安裝一次，完全白費。
+為什麼需要它？前面說過，`docker build` 會把整個目錄送進建構上下文。問卷系統前端的 node_modules 動輒幾百 MB，後端的 .gradle 和 build 目錄也有幾百 MB。這些全部送進去，光是傳送就要等好幾十秒，而且進去之後，第一階段還會重新安裝一次，完全白費。
 
 表格的最後一列也很重要，它還能避免機密檔案被打包進去，下一頁的範例會看到。
 -->
@@ -475,19 +637,20 @@ Angular 專案的 node_modules 動輒幾百 MB 到 1GB。但這些只有編譯�
 
 # .dockerignore — 範例
 
-TaskBoard 前後端各放一份，與各自的 Dockerfile 同一層：
+問卷系統前後端各放一份，與各自的 Dockerfile 同一層：
 
 <div class="grid grid-cols-2 gap-6">
 
 <div>
 
 ```plaintext
-# taskboard-api/.dockerignore
+# survey-api/.dockerignore
 .git
 .gradle/
 build/
+bin/
+.idea/
 *.md
-src/main/resources/application-local.yml
 ```
 
 </div>
@@ -495,11 +658,12 @@ src/main/resources/application-local.yml
 <div>
 
 ```plaintext
-# taskboard-web/.dockerignore
+# survey-web/.dockerignore
 .git
 node_modules/
 dist/
-.env*
+.angular/
+*.md
 ```
 
 </div>
@@ -507,9 +671,13 @@ dist/
 </div>
 
 <!--
-TaskBoard 的前後端各放一份 .dockerignore，跟各自的 Dockerfile 在同一層。
+問卷系統的前後端各放一份 .dockerignore，跟各自的 Dockerfile 在同一層。
 
-左邊是後端，排除 Gradle 的快取和 build 目錄，還有 `application-local.yml`，這個檔案常常放著本機資料庫的密碼。右邊是前端，排除 node_modules、dist，以及 `.env` 開頭的檔案，裡面常有 API key。
+左邊是後端，排除 Gradle 的快取 .gradle、build 目錄，以及 IDE 產生的檔案。右邊是前端，排除 node_modules、dist，以及 Angular 的建置快取 .angular。
+
+為什麼 build 目錄一定要排除？因為我們的 Dockerfile 會在容器裡重新編譯。如果把本機的 build 一起送進去，不但浪費時間，還可能讓舊的 jar 混進來。
+
+如果專案裡有放密碼的本機設定檔，例如 `.env` 或 `application-local.properties`，也一定要加進來。
 
 這些機密絕對不能進 Image。Image 會被 push 到 Registry，任何人拉下來都能翻出來看。
 
@@ -520,18 +688,18 @@ TaskBoard 的前後端各放一份 .dockerignore，跟各自的 Dockerfile 在�
 layout: default
 ---
 
-# 練習 1：修好 taskboard-api 的 Dockerfile
+# 練習 1：修好 survey-api 的 Dockerfile
 ### 任務說明
 
 同事寫的這份 Dockerfile 可以動，但每次改一行 Java 就要重抓一次所有 Spring Boot 依賴，build 一次要一分半：
 
 ```dockerfile
-FROM gradle:8.10-jdk21
-WORKDIR /src
+FROM eclipse-temurin:21-jdk-alpine
+WORKDIR /workspace
 COPY . .
-RUN ./gradlew bootJar --no-daemon
+RUN chmod +x gradlew && ./gradlew bootJar --no-daemon
 EXPOSE 8080
-CMD ["java", "-jar", "build/libs/taskboard-api-1.0.0.jar"]
+CMD ["java", "-jar", "build/libs/dynamic-survey-0.0.1-SNAPSHOT.jar"]
 ```
 
 任務：
@@ -540,7 +708,7 @@ CMD ["java", "-jar", "build/libs/taskboard-api-1.0.0.jar"]
 2. 實測：改一行 Controller 再 build 一次，觀察哪幾步顯示 `CACHED`
 
 <!--
-接下來是練習一，修好 taskboard-api 的 Dockerfile。
+接下來是練習一，修好 survey-api 的 Dockerfile。
 
 同事寫的這份可以動，但每改一行 Java，就要重新下載所有依賴，build 一次要一分半。任務是調整指令順序，讓只改 src 的時候，依賴那層能吃到快取，並且實際 build 兩次，觀察哪幾步出現 CACHED。
 
@@ -565,10 +733,10 @@ layout: default
 
 ```dockerfile
 COPY gradlew settings.gradle build.gradle ./
-COPY gradle ./gradle
-RUN ./gradlew dependencies --no-daemon
-COPY src ./src
-RUN ./gradlew bootJar --no-daemon
+COPY gradle gradle
+RUN chmod +x gradlew && ./gradlew dependencies --no-daemon
+COPY src src
+RUN ./gradlew bootJar -x test --no-daemon
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
@@ -589,25 +757,25 @@ RUN ./gradlew bootJar --no-daemon
 layout: default
 ---
 
-# 練習 2：把 taskboard-web 改成 Multi-stage
+# 練習 2：把 survey-web 改成 Multi-stage
 ### 任務說明
 
-前端目前這份 Dockerfile 建出來的 image 有 **1.2GB**，而且裡面看得到完整原始碼與 `.env`：
+（已完成程式修改 #1 #2）前端目前這份 Dockerfile 建出來的 image 超過 **1GB**，而且裡面看得到完整 TypeScript 原始碼：
 
 ```dockerfile
-FROM node:20-alpine
+FROM node:22-alpine
 WORKDIR /app
 COPY . .
 RUN npm install
-RUN npm run build
+RUN npx ng build
 EXPOSE 4200
-CMD ["npx", "http-server", "dist/taskboard-web/browser"]
+CMD ["npx", "http-server", "dist/frontend/browser"]
 ```
 
 <!--
-練習二是這一章的驗收題，把 taskboard-web 改成 Multi-stage。
+練習二是這一章的驗收題，把 survey-web 改成 Multi-stage。
 
-先看目前的狀況。這份 Dockerfile 用 node 一路做到底，建出來的 Image 有 1.2GB，而且裡面看得到完整的原始碼和 `.env`。
+先看目前的狀況。這份 Dockerfile 用 node 一路做到底，建出來的 Image 超過 1GB，而且裡面看得到完整的原始碼。
 
 請大家先想一想：這個 Image 裡，哪些東西是執行時根本用不到的？
 
@@ -618,16 +786,16 @@ CMD ["npx", "http-server", "dist/taskboard-web/browser"]
 layout: default
 ---
 
-# 練習 2：把 taskboard-web 改成 Multi-stage
+# 練習 2：把 survey-web 改成 Multi-stage
 ### 任務要求
 
-1. 改寫成 multi-stage：第一階段用 Node 編譯，第二階段換成 `nginx:1.27-alpine`，只複製 `dist/taskboard-web/browser` 的產出物
+1. 改寫成 multi-stage：第一階段用 Node 編譯，第二階段換成 `nginx:1.27-alpine`，只複製 `dist/frontend/browser` 的產出物，並放入 `nginx.conf`（照抄 example）
 2. 把 `npm install` 換成 `npm ci`，並調整順序讓依賴安裝能吃快取
-3. 新增 `.dockerignore`，確保 `node_modules`、`dist`、`.env` 不會被送進建構上下文
-4. 驗證：`docker images` 比較改寫前後的大小，並進容器確認裡面沒有 `.ts` 原始碼與 `.env`
+3. 新增 `.dockerignore`，確保 `node_modules`、`dist`、`.angular` 不會被送進建構上下文
+4. 驗證：`docker images` 比較改寫前後的大小，並進容器確認裡面沒有 `.ts` 原始碼
 
 <!--
-任務有四步。第一，改寫成 Multi-stage，第一階段用 Node 編譯，第二階段換成 nginx，只複製 dist 底下的產出物。第二，把 `npm install` 換成 `npm ci`，並調整順序吃快取。第三，加上 .dockerignore。第四，比較改寫前後的大小，並進容器確認沒有原始碼和 `.env`。
+任務有四步。第一，改寫成 Multi-stage，第一階段用 Node 編譯，第二階段換成 nginx，只複製 dist 底下的產出物。第二，把 `npm install` 換成 `npm ci`，並調整順序吃快取。第三，加上 .dockerignore。第四，比較改寫前後的大小，並進容器確認沒有原始碼。
 
 這題把 Multi-stage、npm ci 和 .dockerignore 三個技巧結合在一起。
 
@@ -644,15 +812,16 @@ layout: default
 ### 提示說明
 
 ```dockerfile
-FROM node:20-alpine AS build
-WORKDIR /src
+FROM node:22-alpine AS build
+WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+RUN npx ng build --configuration production
 
 FROM nginx:1.27-alpine
-COPY --from=build /src/dist/taskboard-web/browser /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist/frontend/browser /usr/share/nginx/html
 EXPOSE 80
 ```
 
@@ -660,23 +829,23 @@ EXPOSE 80
 # .dockerignore
 node_modules
 dist
-.env*
+.angular
 .git
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-⚠️ <b>驗證方式：</b> <code>docker run --rm -it taskboard-web:1.0.0 sh</code> 進容器，
+⚠️ <b>驗證方式：</b> <code>docker run --rm -it survey-web:1.0.0 sh</code> 進容器，
 <code>ls /usr/share/nginx/html</code> 應該只有 <code>index.html</code> 跟一堆雜湊檔名的 js/css，找不到任何 <code>.ts</code>。
 </div>
 
 <!--
 我們來看解答。
 
-回答剛才的問題。執行時用不到的，包括 Node 本身、整個 node_modules、TypeScript 原始碼，還有 `.env`。所以第一階段負責編譯，第二階段從 nginx 重新開始，只把編譯好的靜態檔複製過去。
+回答剛才的問題。執行時用不到的，包括 Node 本身、整個 node_modules，還有 TypeScript 原始碼。所以第一階段負責編譯，第二階段從 nginx 重新開始，只把編譯好的靜態檔複製過去。
 
-很多人會以為用了 Multi-stage 就安全了。但如果 .dockerignore 沒排除 `.env`，第一階段的 `COPY . .` 還是會把它讀進去，只要哪個階段不小心複製到，就會外洩。所以這兩個技巧要一起用。
+很多人會以為用了 Multi-stage 就不需要 .dockerignore 了。但第一階段的 `COPY . .` 會把本機的 node_modules 整包送進去，不但拖慢 build，還會蓋掉 `npm ci` 剛裝好的套件，造成跨平台的奇怪錯誤。所以這兩個技巧要一起用。
 
-最後進容器檢查，應該找不到任何 ts 檔，Image 也從 1.2GB 降到大約 50MB。
+最後進容器檢查，應該找不到任何 ts 檔，Image 也從超過 1GB 降到大約七十幾 MB。
 -->
 
 ---
@@ -714,7 +883,7 @@ layout: default
 
 第一，Dockerfile 用幾個常用指令把組 Image 的步驟寫下來，ENTRYPOINT 決定跑什麼，CMD 決定預設參數。第二，`docker build` 每一行產生一個 layer。第三，Layer Cache 由上而下比對，常變動的指令要放後面。第四，Multi-stage Build 只把成品搬進最終 Image。最後，.dockerignore 讓 build 更快，也避免機密外洩。
 
-下一章，我們要用 Docker Compose，把 TaskBoard 的三個服務一次啟動。
+下一章，我們要用 Docker Compose，把問卷系統的三個服務一次啟動。
 -->
 
 ---
@@ -726,7 +895,7 @@ layout: end
 有任何問題嗎？
 
 <!--
-這一章我們親手為 TaskBoard 寫出了前後端的 Dockerfile，也學會讓 build 更快、Image 更小、更安全。
+這一章我們改了前端的 API 網址，親手為問卷系統寫出了前後端的 Dockerfile，也學會讓 build 更快、Image 更小、更安全。
 
 建議大家自己動手寫一份 Dockerfile 並 build 一次，實際做過一次，比看投影片有用得多。我們下一章見。
 

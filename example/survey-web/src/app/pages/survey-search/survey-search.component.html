@@ -1,0 +1,100 @@
+<div class="apple-page">
+  <div class="apple-page-header">
+    <div>
+      <p class="apple-eyebrow">公開問卷目錄</p>
+      <h1 class="apple-title">問卷查詢</h1>
+      <p class="apple-subtitle">依名稱或開放期間篩選問卷，直接進入填寫或檢視統計結果。</p>
+    </div>
+  </div>
+
+  <div class="apple-filter-bar">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="apple-filter-grow">
+      <mat-label>問卷名稱</mat-label>
+      <input matInput [(ngModel)]="titleFilter" placeholder="輸入關鍵字模糊搜尋" (keyup.enter)="onSearch()">
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="apple-filter-date">
+      <mat-label>統計時間 (開始)</mat-label>
+      <input matInput [matDatepicker]="startPicker" [(ngModel)]="startDateFilter" [max]="endDateFilter">
+      <mat-datepicker-toggle matSuffix [for]="startPicker"></mat-datepicker-toggle>
+      <mat-datepicker #startPicker></mat-datepicker>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="apple-filter-date">
+      <mat-label>統計時間 (結束)</mat-label>
+      <input matInput [matDatepicker]="endPicker" [(ngModel)]="endDateFilter" [min]="startDateFilter">
+      <mat-datepicker-toggle matSuffix [for]="endPicker"></mat-datepicker-toggle>
+      <mat-datepicker #endPicker></mat-datepicker>
+    </mat-form-field>
+
+    <button mat-raised-button color="primary" type="button" (click)="onSearch()" class="search-btn">
+      <mat-icon>search</mat-icon>
+      搜尋
+    </button>
+  </div>
+
+  <div class="apple-table-wrap">
+    <div class="apple-table-scroll">
+      <table mat-table [dataSource]="pagedSurveys()">
+        <ng-container matColumnDef="id">
+          <th mat-header-cell *matHeaderCellDef>編號</th>
+          <td mat-cell *matCellDef="let s" class="col-id">#{{ s.id }}</td>
+        </ng-container>
+
+        <ng-container matColumnDef="title">
+          <th mat-header-cell *matHeaderCellDef>名稱</th>
+          <td mat-cell *matCellDef="let s" class="col-title">
+            @if (canFill(s)) {
+              <a [routerLink]="['/fill', s.id]" class="apple-link">{{ s.title }}</a>
+            } @else {
+              <span>{{ s.title }}</span>
+            }
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="status">
+          <th mat-header-cell *matHeaderCellDef>狀態</th>
+          <td mat-cell *matCellDef="let s">
+            @if (timeStatusOf(s) === 'ONGOING') {
+              <span class="apple-pill apple-pill--ongoing">{{ statusLabel(s) }}</span>
+            } @else if (timeStatusOf(s) === 'NOT_STARTED') {
+              <span class="apple-pill apple-pill--not-started">{{ statusLabel(s) }}</span>
+            } @else {
+              <span class="apple-pill apple-pill--ended">{{ statusLabel(s) }}</span>
+            }
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="period">
+          <th mat-header-cell *matHeaderCellDef>開始 / 結束時間</th>
+          <td mat-cell *matCellDef="let s" class="col-period">
+            {{ s.startDate }} ~ {{ s.endDate }}
+          </td>
+        </ng-container>
+
+        <ng-container matColumnDef="result">
+          <th mat-header-cell *matHeaderCellDef class="text-right">結果</th>
+          <td mat-cell *matCellDef="let s" class="text-right">
+            @if (canViewStats(s)) {
+              <a [routerLink]="['/admin/stats', s.id]" class="apple-link result-link">
+                前往 <mat-icon>chevron_right</mat-icon>
+              </a>
+            } @else {
+              <span class="result-disabled">尚未開放</span>
+            }
+          </td>
+        </ng-container>
+
+        <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
+        <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>
+        <tr class="mat-row" *matNoDataRow>
+          <td class="mat-cell table-empty" colspan="5">目前沒有符合條件的問卷。</td>
+        </tr>
+      </table>
+    </div>
+
+    <mat-paginator [length]="surveys().length" [pageSize]="pageSize()" [pageIndex]="pageIndex()"
+      [pageSizeOptions]="[10, 20, 50]" (page)="onPageChange($event)">
+    </mat-paginator>
+  </div>
+</div>

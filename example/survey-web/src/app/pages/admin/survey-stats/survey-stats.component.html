@@ -1,0 +1,89 @@
+<div class="apple-page">
+  <a class="apple-back-link" routerLink="/admin">
+    <mat-icon>chevron_left</mat-icon> 返回問卷管理
+  </a>
+
+  @if (stats()) {
+    <div class="apple-page-header">
+      <div>
+        <p class="apple-eyebrow">統計分析報告</p>
+        <h1 class="apple-title">{{ stats()?.surveyTitle }}</h1>
+      </div>
+
+      <div class="stats-kpi-group">
+        <span class="apple-pill apple-pill--not-started">
+          總回收 {{ stats()?.totalResponses }} 份
+        </span>
+        <span class="apple-pill apple-pill--draft">
+          共 {{ stats()?.questionStats?.length || 0 }} 題
+        </span>
+      </div>
+    </div>
+
+    <div class="stats-list">
+      @for (q of stats()?.questionStats; track q.questionId) {
+        <mat-card class="apple-card stats-card">
+          <div class="stats-card__head">
+            <span class="stats-q-num">Q{{ $index + 1 }}</span>
+            <h2 class="stats-q-title">{{ q.questionTitle }}</h2>
+            <span class="apple-pill apple-pill--draft stats-type-badge">
+              {{ q.type === 'SINGLE' ? '單選題' : q.type === 'MULTI' ? '多選題' : '文字題' }}
+            </span>
+          </div>
+
+          @if (q.type !== 'TEXT') {
+            <div class="stats-choice-layout">
+              <div class="stats-chart-box">
+                <canvas baseChart [data]="getChartData(q.questionId)" [options]="pieChartOptions()" [type]="'pie'"></canvas>
+              </div>
+
+              <div class="stats-table-box">
+                <table class="stats-table">
+                  <thead>
+                    <tr>
+                      <th>選項</th>
+                      <th class="text-right">次數</th>
+                      <th class="text-right">比例</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (opt of (q.optionStats | keyvalue); track opt.key) {
+                      <tr>
+                        <td>
+                          <div class="opt-label">{{ opt.value.optionText }}</div>
+                          <div class="opt-bar-track">
+                            <div class="opt-bar-fill" [style.width.%]="opt.value.percentage"></div>
+                          </div>
+                        </td>
+                        <td class="text-right num-cell">{{ opt.value.count }}</td>
+                        <td class="text-right pct-cell">{{ opt.value.percentage }}%</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          } @else {
+            @if (q.textAnswers && q.textAnswers.length > 0) {
+              <div class="text-answer-list">
+                @for (ans of q.textAnswers; track $index) {
+                  <div class="text-answer-item">
+                    <span class="text-answer-idx">#{{ $index + 1 }}</span>
+                    <span class="text-answer-body">{{ ans }}</span>
+                  </div>
+                }
+              </div>
+            } @else {
+              <p class="text-muted text-sm">尚無文字回覆。</p>
+            }
+          }
+        </mat-card>
+      }
+    </div>
+  } @else {
+    <div class="apple-loading-state">
+      <mat-spinner diameter="40"></mat-spinner>
+      <p>正在載入統計數據...</p>
+    </div>
+  }
+</div>

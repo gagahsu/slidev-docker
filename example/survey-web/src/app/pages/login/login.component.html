@@ -1,0 +1,44 @@
+<div class="apple-auth-shell">
+  <mat-card class="apple-auth-card">
+    <div class="apple-auth-header">
+      <div class="apple-auth-badge">
+        <mat-icon>lock_open</mat-icon>
+      </div>
+      <h1 class="apple-auth-title">登入動態問卷系統</h1>
+      <p class="apple-auth-subtitle">使用您的帳號繼續管理問卷與查看紀錄</p>
+    </div>
+
+    <form [formGroup]="loginForm" (ngSubmit)="onSubmit()" class="flex flex-col gap-3">
+      <mat-form-field appearance="outline" class="w-full">
+        <mat-label>電子郵件 (Email)</mat-label>
+        <input matInput formControlName="email" type="email" autocomplete="email" placeholder="name@example.com">
+        @if (loginForm.get('email')?.hasError('required')) {
+          <mat-error>Email 為必填</mat-error>
+        }
+        @if (loginForm.get('email')?.hasError('email')) {
+          <mat-error>Email 格式錯誤</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="w-full">
+        <mat-label>密碼 (Password)</mat-label>
+        <input matInput formControlName="password" type="password" autocomplete="current-password" placeholder="至少 6 位字元">
+        @if (loginForm.get('password')?.hasError('required')) {
+          <mat-error>密碼為必填</mat-error>
+        }
+        @if (loginForm.get('password')?.hasError('minlength')) {
+          <mat-error>密碼長度需至少 6 位</mat-error>
+        }
+      </mat-form-field>
+
+      <button mat-raised-button color="primary" type="submit" class="apple-btn-block mt-2" [disabled]="loginForm.invalid">
+        登入
+      </button>
+
+      <div class="auth-footer">
+        <span>還沒有帳號？</span>
+        <a routerLink="/register" class="apple-link">立即註冊</a>
+      </div>
+    </form>
+  </mat-card>
+</div>

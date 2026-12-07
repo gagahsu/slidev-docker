@@ -1,0 +1,125 @@
+.home-hero {
+  text-align: center;
+  max-width: 680px;
+  margin: 8px auto 44px;
+}
+
+.home-hero__title {
+  margin: 0;
+  font-family: var(--apple-font-display);
+  font-size: clamp(2rem, 4.2vw, 3rem);
+  line-height: 1.0835;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--apple-text-primary);
+}
+
+.home-hero__subtitle {
+  margin: 14px auto 0;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--apple-text-secondary);
+}
+
+.home-hero__actions {
+  margin-top: 18px;
+  display: flex;
+  justify-content: center;
+}
+
+.home-hero__link {
+  font-size: 1rem;
+  font-weight: 500;
+
+  mat-icon {
+    font-size: 20px;
+    width: 20px;
+    height: 20px;
+  }
+}
+
+.home-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.home-section-head__title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--apple-text-primary);
+}
+
+.home-section-head__count {
+  font-size: 0.8125rem;
+  color: var(--apple-text-tertiary);
+}
+
+.survey-card {
+  height: 100%;
+  padding: 24px !important;
+  display: flex !important;
+  flex-direction: column;
+}
+
+.survey-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.survey-card__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--apple-green);
+}
+
+.survey-card__date {
+  font-size: 0.75rem;
+  color: var(--apple-text-tertiary);
+}
+
+.survey-card__title {
+  margin: 0 0 10px;
+  font-family: var(--apple-font-display);
+  font-size: 1.25rem;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--apple-text-primary);
+}
+
+.survey-card__desc {
+  margin: 0;
+  flex: 1 1 auto;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--apple-text-secondary);
+}
+
+.survey-card__footer {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--apple-bg-tertiary);
+  display: flex;
+  justify-content: flex-end;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+}

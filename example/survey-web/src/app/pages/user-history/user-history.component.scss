@@ -1,0 +1,25 @@
+.col-index {
+  width: 76px;
+  color: var(--apple-text-tertiary) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.col-title {
+  font-weight: 500;
+}
+
+.col-date {
+  color: var(--apple-text-secondary) !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.view-link {
+  justify-content: flex-end;
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+}

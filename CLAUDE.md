@@ -61,56 +61,89 @@ routeAlias: ch01
 | 7 | ch07-volume.md | Volume 資料持久化 |
 | 8 | ch08-deploy.md | 部署實戰 |
 
-## 貫穿專案：TaskBoard（所有範例 / 練習 / 實作的統一情境）
+## 貫穿專案：Dynamic Survey 動態問卷系統（所有範例 / 練習 / 實作的統一情境）
 
-學生先修：Spring Boot (Gradle) / Angular / MySQL。八章的範例與練習一律套用同一個
-TaskBoard 專案，章節之間有連續性 — Ch1 建立的東西 Ch8 還在用。
+學生先修：Spring Boot (Gradle) / Angular / MySQL，並且在前一門課（Ch47 實戰演練）親手做過
+這個動態問卷系統。八章的範例與練習一律套用同一個專案，章節之間有連續性 — Ch1 建立的東西
+Ch8 還在用。**課程目標：上完 Ch8，學生能把前端、後端、資料庫全部容器化，用一行
+`docker compose up -d` 跑起整套系統。**
 
-專案結構：
+學生在 Ch4 開頭新建 `dynamic-survey-docker/`，把原 `dynamic-survey/` 複製成 `survey-api/`、`frontend/` 複製成
+`survey-web/`（與 `example/` 同結構）；Ch1～3 仍在原資料夾操作。
+
+參考解答放在 repo 的 `example/`（已實際 build + 跑過驗證）：
 
 ```
-taskboard/
-├── taskboard-api/          # Spring Boot 3.5 + Gradle (Groovy DSL), Java 21
-│   ├── build.gradle
+example/
+├── survey-api/             # 後端（原專案資料夾 dynamic-survey/）
+│   ├── build.gradle        # Spring Boot 4.2 + Gradle 9.9 (Groovy DSL), Java 21
 │   ├── gradlew / gradle/wrapper/
-│   └── src/main/java/com/example/taskboard/
-├── taskboard-web/          # Angular 20，build 後用 nginx 靜態服務
-│   ├── package.json
-│   └── src/
-├── db/init.sql             # 建表 SQL
-└── docker-compose.yml
+│   ├── src/main/java/com/example/dynamic_survey/
+│   ├── Dockerfile          # JDK 編譯（./gradlew bootJar）→ JRE 執行 的 multi-stage
+│   └── .dockerignore
+├── survey-web/             # 前端（原專案資料夾 frontend/）Angular 19 + Material + Chart.js
+│   ├── proxy.conf.json     # ng serve 開發時把 /api 轉給 localhost:8080
+│   ├── nginx.conf          # 正式環境：靜態檔 + 反向代理 /api + SPA fallback
+│   ├── Dockerfile          # node 打包 → nginx 服務 的 multi-stage
+│   └── .dockerignore
+├── compose.yaml            # 三個服務 + network + volume + healthcheck + 資源限制
+└── .env.example            # 密碼、JWT 密鑰、image 版本（複製成 .env 使用，.env 不進版控）
 ```
 
-固定命名（章節間務必一致）：
+### 為了容器化，對原專案做的程式修改（教材必須明確教學生改）
+
+| # | 檔案 | 修改 | 原因 | 在哪章教 |
+| - | ---- | ---- | ---- | -------- |
+| 1 | `frontend/src/app/services/auth.service.ts`、`survey.service.ts` | `http://localhost:8080/api/...` → 相對路徑 `/api/...` | 瀏覽器裡的 `localhost` 是使用者自己的電腦，不是後端容器；改相對路徑後由 nginx 轉發，前後端同源 | Ch4（打包前端前） |
+| 2 | `frontend/proxy.conf.json` + `angular.json` 的 `serve.options.proxyConfig` | 新增 | 改成相對路徑後，本機 `ng serve` 開發仍要能打到 8080 | Ch4 |
+| 3 | `dynamic-survey/build.gradle` | 加 `spring-boot-starter-actuator` | 提供 `GET /actuator/health` 給 healthcheck 用 | Ch5（healthcheck） |
+| 4 | `application.properties` | **不改**，改用環境變數覆蓋 | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD`、`JWT_SECRET`（Spring Boot relaxed binding） | Ch3 介紹、Ch8 搬到 .env |
+
+補充說明：
+- `SecurityConfig` 的 CORS 只允許 `http://localhost:4200`，**不用改** — 走 nginx 反向代理後是同源請求，不會觸發 CORS（Ch6 解釋）。
+- nginx 轉發要用 `proxy_set_header Host $http_host;`（帶 port），否則 Spring 會把同源 POST 誤判成跨域而回 403（Ch6 注意事項）。
+- nginx 用 `resolver 127.0.0.11` + 變數寫 `proxy_pass`，web 容器在 API 還沒起來時也能啟動（Ch6）。
+- `ddl-auto=update`：資料表由 JPA 自動建立，不需要 init.sql。表名（實測）：`users`、`surveys`、`questions`、`options`、`survey_responses`、`response_answers`、`answer_selected_options`。
+- `docker exec -it survey-db mysql -usurvey -p --default-character-set=utf8mb4 dynamic_survey` — 不加 `--default-character-set` 中文會顯示成 `????`（資料本身沒壞）。
+- 實測 image 大小：`survey-api` 約 416MB、`survey-web` 約 76MB、`mysql:8.4` 約 1.1GB（Docker Desktop 顯示值）。
+- 註冊即為 ADMIN（教學版設定），所以註冊完就能進後台建問卷。
+- 後端有用 Session 暫存作答（JSESSIONID cookie），同源後 cookie 自然帶得上。
+
+### 固定命名（章節間務必一致）
 
 | 項目 | 值 |
 | ---- | -- |
-| Image | `taskboard-api:1.0.0`、`taskboard-web:1.0.0`、`mysql:8.4` |
-| Container | `taskboard-api`、`taskboard-web`、`taskboard-db` |
-| Compose service | `api`、`web`、`db` |
-| Network | `taskboard-net`（custom bridge） |
-| Volume | `taskboard-db-data`（MySQL 資料）、`taskboard-api-logs` |
-| Port 映射 | web `8080:80`、api `8081:8080`、db `3307:3306` |
-| DB | database `taskboard` / user `appuser` / password `apppw` |
-| 連線字串 | `jdbc:mysql://taskboard-db:3306/taskboard`（Compose 內用 `jdbc:mysql://db:3306/taskboard`） |
+| Image | `survey-api:1.0.0`、`survey-web:1.0.0`、`mysql:8.4`；推 Docker Hub 時 `myaccount/survey-api:1.0.0` |
+| Container | `survey-api`、`survey-web`、`survey-db` |
+| Compose service | 與 container 同名：`survey-api`、`survey-web`、`survey-db`（一個名字走天下，DNS 名稱也是它） |
+| Compose project | `name: dynamic-survey` |
+| Network | `survey-net`（custom bridge） |
+| Volume | `survey-db-data`（MySQL 資料）、`survey-api-logs`（Ch7 log 掛載示範，掛到 `/app/logs`） |
+| Port 映射 | web `8080:80`、api `8081:8080`、db `3307:3306`（db 建議 `127.0.0.1:3307:3306`） |
+| DB | database `dynamic_survey` / user `survey` / password `surveypw` / root password `rootpw` |
+| 連線字串 | `jdbc:mysql://survey-db:3306/dynamic_survey?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true` |
+| 環境變數 | `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD`、`JWT_SECRET` |
+| Jar | `build/libs/dynamic-survey-0.0.1-SNAPSHOT.jar`（容器內改名 `app.jar`） |
+| Angular 輸出 | `dist/frontend/browser` |
 | Health | API `GET /actuator/health`、web `GET /` |
+| 驗證 API | `GET /api/surveys/active`（公開，不需登入） |
 | Registry | Docker Hub 帳號示範用 `myaccount` |
 
-基礎 Image：build 用 `gradle:8.10-jdk21`、`node:20-alpine`；runtime 用
-`eclipse-temurin:21-jre-alpine`、`nginx:1.27-alpine`。
+基礎 Image：build 用 `eclipse-temurin:21-jdk-alpine`（**搭配專案自帶的 `./gradlew`，不用 gradle image**）、
+`node:22-alpine`；runtime 用 `eclipse-temurin:21-jre-alpine`、`nginx:1.27-alpine`；資料庫 `mysql:8.4`。
 
-各章在專案中的切入點：
+### 各章在專案中的切入點
 
 | Ch | 專案情境 |
 | -- | ------- |
-| 1 | 用 `docker run` 跑起 `taskboard-db`，理解 Client/Daemon/Registry 流程 |
-| 2 | pull 基礎 image、對 `taskboard-api` 打 tag、push 到 registry |
-| 3 | 三個容器的生命週期、`exec` 進 MySQL 查資料、看 Spring Boot logs |
-| 4 | 寫 API 的 Gradle multi-stage Dockerfile、web 的 node→nginx multi-stage |
-| 5 | 用 Compose 一次拉起 db + api + web，`depends_on` / healthcheck |
-| 6 | custom bridge + DNS 服務名連線、nginx 反向代理 `/api` |
-| 7 | MySQL 資料持久化、備份還原、Gradle cache 與 log 掛載 |
-| 8 | `.env`、健康檢查、資源限制、image tag 策略與 CI/CD |
+| 1 | 介紹問卷系統三層架構與「上完課的終點」；用 `docker run` 跑起 `survey-db`，讓本機原本的 Spring Boot 直接連（取代自己裝 MySQL） |
+| 2 | pull 四個基礎 image + mysql、看 layer；對 `survey-api` 打 tag、push 到 `myaccount` |
+| 3 | 三個容器的生命週期；為何 `localhost:3306` 在容器裡連不到 → 用 `-e SPRING_DATASOURCE_URL` 覆蓋；`exec` 進 MySQL 看 JPA 建好的表、查 users；`logs` 看 Spring Boot 啟動與 SQL |
+| 4 | **程式修改 #1 #2**（前端相對路徑 + proxy.conf.json）；API 的 `./gradlew` multi-stage Dockerfile、web 的 node→nginx multi-stage；layer cache；.dockerignore |
+| 5 | **程式修改 #3**（actuator）；compose.yaml 一次拉起三個服務，`depends_on` + `condition: service_healthy` |
+| 6 | custom bridge `survey-net` + DNS 服務名；nginx 反向代理 `/api`、SPA fallback；為什麼同源後不用改 CORS；`$http_host` 陷阱 |
+| 7 | `survey-db-data` 持久化（刪容器問卷還在）、mysqldump 備份還原 `dynamic_survey`、`survey-api-logs` 掛載、BuildKit Gradle cache（補充） |
+| 8 | `.env` 管理 DB 密碼與 `JWT_SECRET`、image tag 策略、push 到 Docker Hub、healthcheck / 資源限制 / restart、CI/CD 概念；**課程終點驗收：一鍵起整套系統，瀏覽器註冊 → 建問卷 → 填問卷 → 看統計** |
 
 ## Slidev Conventions
 

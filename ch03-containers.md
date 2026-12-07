@@ -62,7 +62,7 @@ layout: default
 - 總結
 
 <!--
-這一章分成三部分。第一部分學五個基本指令，run、ps、stop、start、rm。第二部分搞懂前景和背景執行的差別，順便學會怎麼進入一個正在跑的容器。第三部分把整個生命週期串起來，並學會用 logs 除錯。最後有兩題練習，用 TaskBoard 的資料庫實際操作一遍。
+這一章分成三部分。第一部分學五個基本指令，run、ps、stop、start、rm。第二部分搞懂前景和背景執行的差別，順便學會怎麼進入一個正在跑的容器。第三部分把整個生命週期串起來，並學會用 logs 除錯。最後有兩題練習，用問卷系統的資料庫實際操作一遍。
 -->
 
 ---
@@ -130,41 +130,75 @@ docker run hello-world
 
 # docker run — 範例
 
-把 TaskBoard 的三個服務逐一啟動：
+把問卷系統的三個服務逐一啟動：
 
 ```bash
 # 1. 資料庫：帶環境變數初始化 database 與帳號
-docker run -d --name taskboard-db -p 3307:3306 \
+docker run -d --name survey-db -p 3307:3306 \
   -e MYSQL_ROOT_PASSWORD=rootpw \
-  -e MYSQL_DATABASE=taskboard \
-  -e MYSQL_USER=appuser -e MYSQL_PASSWORD=apppw \
+  -e MYSQL_DATABASE=dynamic_survey \
+  -e MYSQL_USER=survey -e MYSQL_PASSWORD=surveypw \
   mysql:8.4
 
-# 2. 後端：用環境變數覆蓋 Spring Boot 的資料庫連線設定
-docker run -d --name taskboard-api -p 8081:8080 \
-  -e SPRING_DATASOURCE_URL=jdbc:mysql://host.docker.internal:3307/taskboard \
-  -e SPRING_DATASOURCE_USERNAME=appuser \
-  -e SPRING_DATASOURCE_PASSWORD=apppw \
-  taskboard-api:1.0.0
+# 2. 後端：用環境變數覆蓋 application.properties 的資料庫連線
+docker run -d --name survey-api -p 8081:8080 \
+  -e SPRING_DATASOURCE_URL="jdbc:mysql://host.docker.internal:3307/dynamic_survey?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true" \
+  -e SPRING_DATASOURCE_USERNAME=survey \
+  -e SPRING_DATASOURCE_PASSWORD=surveypw \
+  survey-api:1.0.0
 
 # 3. 前端：Angular 打包後由 nginx 服務
-docker run -d --name taskboard-web -p 8080:80 taskboard-web:1.0.0
+docker run -d --name survey-web -p 8080:80 survey-web:1.0.0
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-💡 <b>補充：</b> 三行都跑完後，瀏覽器打開 <code>http://localhost:8080</code> 是前端、<code>http://localhost:8081/actuator/health</code> 是後端健康檢查。
+💡 Image 第四章才 build；後端用 <code>localhost:8081/api/surveys/active</code> 確認是否活著。
 </div>
 
 <!--
-這一頁我們用最原始的方式，把 TaskBoard 三個服務一個一個跑起來。
+這一頁我們用最原始的方式，把問卷系統的三個服務一個一個跑起來。
 
-第一段資料庫多了 `MYSQL_USER` 和 `MYSQL_PASSWORD`，會建一個給 Spring Boot 用的應用帳號。
+第一段資料庫多了 `MYSQL_USER` 和 `MYSQL_PASSWORD`，會建一個給 Spring Boot 用的應用帳號，不用拿 root 去連。
 
-第二段是後端，這是最關鍵的觀念。Spring Boot 的設定可以用環境變數覆蓋，規則是把點換成底線、全部大寫。所以 `spring.datasource.url` 就變成 `SPRING_DATASOURCE_URL`。同一個 Image，只要換環境變數，就能連到不同的資料庫，完全不用重新 build。
+第二段是後端，這是最關鍵的觀念。第一章我們已經用過了：Spring Boot 的設定可以用環境變數覆蓋，規則是把點換成底線、全部大寫。所以 `spring.datasource.url` 就變成 `SPRING_DATASOURCE_URL`。同一個 Image，只要換環境變數，就能連到不同的資料庫，完全不用重新 build，也不用改 `application.properties`。
 
-這裡的 `host.docker.internal` 是暫時的寫法。容器裡的 localhost 指的是容器自己，不是我們的電腦，所以不能寫 localhost。它代表跑 Docker 的這台主機，第六章會用自訂網路改掉它。
+注意網址裡寫的是 `host.docker.internal`，不是 localhost。為什麼？下一頁專門來講。
 
-三行都跑完後，瀏覽器打開 localhost 的 8080 就是前端。
+第三段是前端。頁面打得開，但只要一呼叫 API 就會失敗，因為 nginx 還找不到後端容器，這要等第六章把容器放進同一個網路才會解決。
+
+`survey-api` 和 `survey-web` 這兩個 Image 我們第四章才會自己做出來，現在先把指令看懂。做完第四章，可以回來實際跑一次。
+-->
+
+---
+
+# 為什麼容器裡連不到 localhost:3306？
+
+`application.properties` 原本寫 `jdbc:mysql://localhost:3306/dynamic_survey`，直接放進容器會出現：
+
+```
+Communications link failure ... Connection refused
+```
+
+| 在哪裡說 `localhost` | 指的是誰 |
+| --- | --- |
+| 我們電腦的終端機、瀏覽器 | 我們的電腦 |
+| `survey-api` 容器裡 | **`survey-api` 容器自己**（裡面沒有 MySQL） |
+
+| 寫法 | 適用時機 |
+| --- | --- |
+| `host.docker.internal:3307` | 暫時解法：繞回主機，再經 port 映射進 `survey-db`（本章） |
+| `survey-db:3306` | 正解：同一個自訂網路，直接用容器名稱連（第五、六章） |
+
+<!--
+這一頁是整章最重要的觀念之一。
+
+原本的 `application.properties` 寫的是 localhost 的 3306。在我們電腦上跑沒問題，因為 MySQL 就裝在我們電腦上。但是把 Spring Boot 放進容器之後，就會出現 Communications link failure。
+
+原因是每個容器都有自己獨立的網路環境。在容器裡面說 localhost，指的是這個容器自己。`survey-api` 容器裡面只有 Java，根本沒有 MySQL，當然連不到。
+
+所以這一章我們先用 `host.docker.internal`，它代表跑 Docker 的這台主機。連線會先繞回主機的 3307，再透過 port 映射進到 `survey-db`。這是暫時的寫法，第五章和第六章會把兩個容器放進同一個網路，直接用 `survey-db` 這個名字連線，port 也變回 3306。
+
+這也是為什麼我們不去改 `application.properties`。同一份程式碼，在本機開發連 localhost，在容器裡就用環境變數換掉，各取所需。
 -->
 
 ---
@@ -199,21 +233,21 @@ docker run -d --name taskboard-web -p 8080:80 taskboard-web:1.0.0
 docker ps
 
 # NAMES            IMAGE                STATUS         PORTS
-# taskboard-web    taskboard-web:1.0.0  Up 3 minutes   0.0.0.0:8080->80/tcp
-# taskboard-api    taskboard-api:1.0.0  Up 3 minutes   0.0.0.0:8081->8080/tcp
-# taskboard-db     mysql:8.4            Up 4 minutes   0.0.0.0:3307->3306/tcp
+# survey-web    survey-web:1.0.0  Up 3 minutes   0.0.0.0:8080->80/tcp
+# survey-api    survey-api:1.0.0  Up 3 minutes   0.0.0.0:8081->8080/tcp
+# survey-db     mysql:8.4            Up 4 minutes   0.0.0.0:3307->3306/tcp
 
 # 連已經停止的容器也一起列出來
 docker ps -a
 
 # 下班了，把後端停掉（用名稱或 ID 都可以）
-docker stop taskboard-api
+docker stop survey-api
 
 # 隔天上班重新啟動，設定與資料都還在
-docker start taskboard-api
+docker start survey-api
 
 # 改完 Dockerfile 要換新 Image，先停再刪掉舊容器
-docker stop taskboard-api && docker rm taskboard-api
+docker stop survey-api && docker rm survey-api
 ```
 
 <!--
@@ -274,10 +308,10 @@ class: flex flex-col justify-center items-center text-center
 
 ```bash
 # 前景：Spring Boot 的啟動 log 直接洗在終端機上，Ctrl+C 會把服務停掉
-docker run taskboard-api:1.0.0
+docker run survey-api:1.0.0
 
 # 背景：只印出 Container ID，終端機馬上還給你
-docker run -d --name taskboard-api taskboard-api:1.0.0
+docker run -d --name survey-api survey-api:1.0.0
 ```
 
 <!--
@@ -316,14 +350,14 @@ Spring Boot 的例子最好懂。不加 `-d`，Spring 的啟動 log 會直接洗
 # -it / -d — 範例
 
 ```bash
-# 互動模式：開一個「用完就丟」的容器，測試 Gradle 版本對不對
-docker run -it --rm gradle:8.10-jdk21 bash
+# 互動模式：開一個「用完就丟」的容器，確認 JDK 版本對不對
+docker run -it --rm eclipse-temurin:21-jdk-alpine sh
 
-# 背景模式：長駐執行 TaskBoard 後端服務
-docker run -d --name taskboard-api -p 8081:8080 taskboard-api:1.0.0
+# 背景模式：長駐執行問卷系統後端服務
+docker run -d --name survey-api -p 8081:8080 survey-api:1.0.0
 
 # 用 exec 進入「已經在跑」的容器，而不是新建一個
-docker exec -it taskboard-api sh
+docker exec -it survey-api sh
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
@@ -333,13 +367,13 @@ docker exec -it taskboard-api sh
 <!--
 這一頁對照三種用法。
 
-第一行是互動模式的實際用途。我們想確認 `gradle:8.10-jdk21` 裡的 Java 是不是 21，就開一個臨時容器進去看，看完 exit 離開。因為加了 `--rm`，容器會自動消失。第四章寫 Dockerfile 之前，很適合先這樣進去確認環境。
+第一行是互動模式的實際用途。我們想確認 `eclipse-temurin:21-jdk-alpine` 裡的 Java 是不是 21，就開一個臨時容器進去看，進去之後打 `java -version`，看完 exit 離開。Alpine 版本的 Image 為了精簡，沒有附 bash，所以要用 sh。因為加了 `--rm`，容器會自動消失。第四章寫 Dockerfile 之前，很適合先這樣進去確認環境。
 
 第二行是背景執行，我們部署的 API 和資料庫幾乎都是這種模式。
 
 第三行帶到下一個重點，`docker exec`。它不是新建容器，而是進入一個已經在跑的容器。
 
-這裡有一個差別要記住。第一行的容器，一 exit 離開 bash 就會停止，因為 bash 是它的主行程。第三行進去 taskboard-api 再離開，服務照常運作，因為它的主行程是 java。
+這裡有一個差別要記住。第一行的容器，一 exit 離開 sh 就會停止，因為 sh 是它的主行程。第三行進去 survey-api 再離開，服務照常運作，因為它的主行程是 java。
 -->
 
 ---
@@ -350,7 +384,7 @@ docker exec -it taskboard-api sh
 
 ```bash
 # 進到資料庫容器裡，直接用 mysql client 查資料
-docker exec -it taskboard-db mysql -uappuser -papppw taskboard
+docker exec -it survey-db mysql -usurvey -psurveypw --default-character-set=utf8mb4 dynamic_survey
 ```
 
 <!--
@@ -359,6 +393,8 @@ docker exec -it taskboard-db mysql -uappuser -papppw taskboard
 「`docker exec` 會在一個正在執行中的容器裡，額外執行一個新指令」，不會影響容器原本的主行程。
 
 這個範例特別實用。以前我們要開 MySQL Workbench 才能查資料，現在容器裡本來就有 mysql 的命令列工具，一行指令就能進到 SQL 提示字元，直接查 Spring Boot 到底有沒有把資料寫進去。
+
+後面那個 `--default-character-set=utf8mb4` 很重要。不加的話，問卷標題這類中文會顯示成一堆問號。資料本身沒有壞，只是 mysql 命令列工具用錯編碼顯示。
 
 這裡有個小細節，`-u` 和 `-p` 後面要直接接帳號密碼，中間不能有空格。執行後就會看到 mysql 的提示字元，可以開始下 SQL。
 -->
@@ -389,23 +425,23 @@ docker exec -it taskboard-db mysql -uappuser -papppw taskboard
 # docker exec — 範例
 
 ```bash
-# 進資料庫容器下 SQL：確認 Spring Boot 的 JPA 有沒有幫我們建表
-docker exec -it taskboard-db mysql -uappuser -papppw taskboard -e "show tables;"
+# 進資料庫容器下 SQL：確認 JPA 有沒有幫我們建表（users、surveys、questions…）
+docker exec -it survey-db mysql -usurvey -psurveypw dynamic_survey -e "show tables;"
 
 # 進後端容器的 shell，看看 jar 檔到底放在哪
-docker exec -it taskboard-api sh
+docker exec -it survey-api sh
 
 # 檢查容器實際吃到的環境變數（除錯資料庫連線必看）
-docker exec taskboard-api env | grep SPRING
+docker exec survey-api env | grep SPRING
 
 # 指定工作目錄執行指令：看 Angular 打包出來的靜態檔
-docker exec -w /usr/share/nginx/html taskboard-web ls
+docker exec -w /usr/share/nginx/html survey-web ls
 ```
 
 <!--
-這四行是除錯 TaskBoard 時的標準工具組。
+這四行是除錯問卷系統時的標準工具組。
 
-第一行用 `-e` 直接帶一句 SQL 進去，確認 JPA 有沒有幫我們建表。不用進互動模式，很適合寫在腳本裡。
+第一行用 `-e` 直接帶一句 SQL 進去，確認 JPA 有沒有幫我們建表。應該會看到 users、surveys、questions、options 等七張表，這些都是 Spring Boot 啟動時依照 Entity 自動建立的，我們沒有寫任何建表的 SQL。不用進互動模式，很適合寫在腳本裡。
 
 第二行進後端的 shell 逛一圈，確認 jar 檔放在哪裡。
 
@@ -428,7 +464,7 @@ docker exec -w /usr/share/nginx/html taskboard-web ls
 
 ```bash
 # 多重指令一定要包在 sh -c "..." 裡面
-docker exec -it taskboard-api sh -c "ls /app && cat /app/application.yml"
+docker exec -it survey-api sh -c "ls -l /app && java -version"
 ```
 
 <!--
@@ -438,7 +474,7 @@ docker exec -it taskboard-api sh -c "ls /app && cat /app/application.yml"
 
 用開店來說，`docker run -it` 進去的我們就是店長，店長一走，整間店就打烊了。`docker exec -it` 則像臨時進去巡店的訪客，訪客離開，店照常營業。
 
-下面這行還有一個常見錯誤。要在 exec 裡串好幾個指令，一定要包在 `sh -c` 裡面，直接把兩個指令用 and 符號串起來丟進去，會報錯。執行後會先列出 app 目錄，再印出設定檔的內容。
+下面這行還有一個常見錯誤。要在 exec 裡串好幾個指令，一定要包在 `sh -c` 裡面，直接把兩個指令用 and 符號串起來丟進去，會報錯。執行後會先列出 app 目錄，看到 app.jar，再印出容器裡的 Java 版本。
 -->
 
 ---
@@ -507,18 +543,18 @@ class: flex flex-col justify-center items-center text-center
 
 ```bash
 # 建立並啟動
-docker run -d --name taskboard-api -p 8081:8080 taskboard-api:1.0.0
+docker run -d --name survey-api -p 8081:8080 survey-api:1.0.0
 
 # 暫停與恢復（凍結行程，記憶體內容保留）
-docker pause taskboard-api
-docker unpause taskboard-api
+docker pause survey-api
+docker unpause survey-api
 
 # 停止與重新啟動（Spring Boot 會完整重跑一次啟動流程）
-docker stop taskboard-api
-docker start taskboard-api
+docker stop survey-api
+docker start survey-api
 
 # 查看目前狀態
-docker ps -a --filter name=taskboard
+docker ps -a --filter name=survey
 ```
 
 <!--
@@ -528,7 +564,7 @@ docker ps -a --filter name=taskboard
 
 也因為 pause 期間請求會卡住、沒有任何回應，正式環境要謹慎使用。
 
-最後一行用 `--filter` 篩選名稱，只列出 TaskBoard 相關的容器狀態。
+最後一行用 `--filter` 篩選名稱，只列出問卷系統相關的容器狀態。
 -->
 
 ---
@@ -538,7 +574,7 @@ docker ps -a --filter name=taskboard
 「`docker logs` 會把容器的標準輸出（STDOUT）跟標準錯誤（STDERR）印出來，這是除錯的第一道防線。」
 
 ```bash
-docker logs taskboard-api
+docker logs survey-api
 ```
 
 <!--
@@ -578,16 +614,16 @@ docker logs taskboard-api
 
 ```bash
 # 即時追蹤 log（最常用於除錯：一邊按前端，一邊看 API 有沒有收到請求）
-docker logs -f taskboard-api
+docker logs -f survey-api
 
 # 只看最後 50 行，並加上時間戳記
-docker logs -n 50 -t taskboard-api
+docker logs -n 50 -t survey-api
 
 # 只看最近 30 分鐘的 log
-docker logs --since 30m taskboard-api
+docker logs --since 30m survey-api
 
 # 直接撈出錯誤：Spring Boot 的例外堆疊都在這
-docker logs taskboard-api 2>&1 | grep -i "exception\|error"
+docker logs survey-api 2>&1 | grep -i "exception\|error"
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
@@ -595,7 +631,7 @@ docker logs taskboard-api 2>&1 | grep -i "exception\|error"
 </div>
 
 <!--
-第一行是日常除錯最常打的指令。實務上的用法是，開一個終端機視窗掛著 `docker logs -f taskboard-api`，然後去瀏覽器操作前端，新增一筆任務。回頭看 log 有沒有出現 insert 語句，就能確定請求有沒有打到後端、有沒有寫進資料庫。
+第一行是日常除錯最常打的指令。實務上的用法是，開一個終端機視窗掛著 `docker logs -f survey-api`，然後去瀏覽器操作前端，建立一份問卷。專案有開 `spring.jpa.show-sql=true`，回頭看 log 有沒有出現 `insert into surveys` 這樣的語句，就能確定請求有沒有打到後端、有沒有寫進資料庫。
 
 第二、三行是回顧型的查詢。服務已經跑了很久，我們只想看最近發生的事，不想從頭滑到尾。
 
@@ -615,7 +651,7 @@ docker logs taskboard-api 2>&1 | grep -i "exception\|error"
 </div>
 
 ```bash
-docker ps -a && docker logs --tail 20 taskboard-api
+docker ps -a && docker logs --tail 20 survey-api
 ```
 
 <!--
@@ -632,22 +668,22 @@ docker ps -a && docker logs --tail 20 taskboard-api
 layout: default
 ---
 
-# 練習 1：啟動 TaskBoard 資料庫並巡查
+# 練習 1：啟動問卷系統資料庫並巡查
 ### 任務說明
 
-我們要把 TaskBoard 的資料庫容器完整操作一遍：
+我們要把問卷系統的資料庫容器完整操作一遍：
 
-1. 用背景模式啟動 `mysql:8.4`，命名為 `taskboard-db`，主機 `3307` 映射到容器 `3306`，並帶入四個環境變數：
-   `MYSQL_ROOT_PASSWORD=rootpw`、`MYSQL_DATABASE=taskboard`、`MYSQL_USER=appuser`、`MYSQL_PASSWORD=apppw`
+1. 若第一章的 `survey-db` 還在，先 `docker rm -f survey-db`；再用背景模式啟動 `mysql:8.4`，命名為 `survey-db`，主機 `3307` 映射到容器 `3306`，並帶入四個環境變數：
+   `MYSQL_ROOT_PASSWORD=rootpw`、`MYSQL_DATABASE=dynamic_survey`、`MYSQL_USER=survey`、`MYSQL_PASSWORD=surveypw`
 2. 確認容器有成功在背景執行，並記下 PORTS 欄位顯示的內容
 3. 查看這個容器的 log，找到 `ready for connections` 這句話（MySQL 要跑幾秒初始化，太快查會看不到）
 4. 停止容器，並確認狀態變成 Exited
 5. 重新啟動它，再確認狀態變回 Up
 
 <!--
-接下來是練習一，我們把 TaskBoard 的資料庫容器完整操作一遍，順便把後面每一章都會用到的資料庫建起來。
+接下來是練習一，我們把問卷系統的資料庫容器完整操作一遍，順便把後面每一章都會用到的資料庫建起來。
 
-任務是用背景模式啟動 `taskboard-db`，確認它在執行，查看 log，然後停止再重新啟動。
+任務是用背景模式啟動 `survey-db`，確認它在執行，查看 log，然後停止再重新啟動。
 
 請大家特別想一想第三步：為什麼要在 log 裡找 ready for connections 這句話？容器 run 起來，不就代表資料庫可以用了嗎？
 
@@ -665,14 +701,14 @@ layout: default
 
 1. 啟動：
    ```bash
-   docker run -d --name taskboard-db -p 3307:3306 \
-     -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=taskboard \
-     -e MYSQL_USER=appuser -e MYSQL_PASSWORD=apppw mysql:8.4
+   docker run -d --name survey-db -p 3307:3306 \
+     -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=dynamic_survey \
+     -e MYSQL_USER=survey -e MYSQL_PASSWORD=surveypw mysql:8.4
    ```
 2. 確認執行中：`docker ps`（PORTS 欄應顯示 `0.0.0.0:3307->3306/tcp`）
-3. 查看 log：`docker logs taskboard-db | grep "ready for connections"`
-4. 停止並確認：`docker stop taskboard-db && docker ps -a`
-5. 重新啟動：`docker start taskboard-db`
+3. 查看 log：`docker logs survey-db | grep "ready for connections"`
+4. 停止並確認：`docker stop survey-db && docker ps -a`
+5. 重新啟動：`docker start survey-db`
 
 <!--
 我們來看解題的關鍵，這些都是第一部分教過的指令，重點在把它們組成完整流程。
@@ -689,25 +725,20 @@ layout: default
 # 練習 2：進資料庫容器除錯
 ### 任務說明
 
-延續練習 1 的 `taskboard-db` 容器：
+延續練習 1 的 `survey-db` 容器：
 
-1. 用互動模式進入容器，執行 `mysql -uappuser -papppw taskboard`，再下 `show tables;` 看看現在有沒有表
-2. 在 SQL 提示字元裡手動建一張表並塞一筆資料（模擬 Spring Boot 的 JPA 之後會做的事）：
-   ```sql
-   CREATE TABLE task (id BIGINT PRIMARY KEY AUTO_INCREMENT,
-                      title VARCHAR(100), done BOOLEAN DEFAULT FALSE);
-   INSERT INTO task (title) VALUES ('學會 docker exec');
-   ```
-3. 離開 SQL，用 `docker exec` 搭配 `-e` 參數，不進互動模式直接查出這筆資料
+1. 用本機的 Spring Boot（第一章的環境變數寫法）連上 `survey-db` 啟動一次，再開 `ng serve` **註冊一個帳號、建立一份問卷**
+2. 用互動模式進入容器的 mysql（記得加 `--default-character-set=utf8mb4`），下 `show tables;`，找出 JPA 建好的七張表
+3. 離開 SQL，用 `docker exec` 搭配 `-e` 參數，**不進互動模式**直接查出 `users` 的 `id, email, name, role`
 4. 用 `docker logs` 只看最近 10 分鐘的 log
-5. **想一想（先別動手）**：如果現在 `docker rm -f taskboard-db` 再重新 `docker run`，剛剛那筆資料還在嗎？
+5. **想一想（先別動手）**：如果現在 `docker rm -f survey-db` 再重新 `docker run`，剛剛註冊的帳號和問卷還在嗎？
 
 <!--
-練習二延續剛才的 taskboard-db，把 exec 和 logs 串在一起，情境就是真實除錯會做的事。
+練習二延續剛才的 survey-db，把 exec 和 logs 串在一起，情境就是真實除錯會做的事。
 
-任務是進入容器的 mysql，手動建一張 task 表、塞一筆資料，再用不進互動模式的方式查出來，最後看最近十分鐘的 log。
+任務是先讓本機的 Spring Boot 連上這個資料庫，註冊帳號、建一份問卷，讓資料庫裡有真正的資料。接著進入容器的 mysql，看 JPA 建了哪些表，再用不進互動模式的方式查出 users，最後看最近十分鐘的 log。
 
-第五題請大家先想就好，不要真的動手：如果現在把 taskboard-db 刪掉再重新 run，剛剛那筆資料還在嗎？
+第五題請大家先想就好，不要真的動手：如果現在把 survey-db 刪掉再重新 run，剛剛註冊的帳號和問卷還在嗎？
 
 我們先暫停一下，自己動手試試看。
 
@@ -722,29 +753,31 @@ layout: default
 ### 提示說明
 
 ```bash
-# 1-2. 進互動 SQL 提示字元，貼上建表與 insert
-docker exec -it taskboard-db mysql -uappuser -papppw taskboard
+# 2. 進互動 SQL 提示字元，再下 show tables;
+docker exec -it survey-db mysql -usurvey -psurveypw --default-character-set=utf8mb4 dynamic_survey
 
 # 3. 不進互動模式，直接下 SQL 查資料
-docker exec taskboard-db mysql -uappuser -papppw taskboard \
-  -e "select * from task;"
+docker exec survey-db mysql -usurvey -psurveypw --default-character-set=utf8mb4 dynamic_survey \
+  -e "select id, email, name, role from users;"
 
 # 4. 篩選時間查 log
-docker logs --since 10m taskboard-db
+docker logs --since 10m survey-db
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-⚠️ <b>第 5 題答案：</b> 資料會<b>全部消失</b>。容器刪掉，它的可寫層就一起沒了。要讓資料活下來，必須把 MySQL 的資料目錄掛到 Volume 上 — 這正是第七章的主題。
+⚠️ <b>第 5 題答案：</b> 帳號和問卷會<b>全部消失</b>。容器刪掉，它的可寫層就一起沒了。要讓資料活下來，必須把 MySQL 的資料目錄掛到 Volume 上 — 這正是第七章的主題。
 </div>
 
 <!--
-我們來看解答。第一個指令用 `-it` 進互動模式，第二個不加 `-it`，直接用 `-e` 帶 SQL 進去，這是寫在腳本裡最常用的形式。執行後會印出一張表，看到剛才 insert 的「學會 docker exec」。
+我們來看解答。第一個指令用 `-it` 進互動模式，第二個不加 `-it`，直接用 `-e` 帶 SQL 進去，這是寫在腳本裡最常用的形式。執行後會印出一張表，看到剛才註冊的帳號，role 是 ADMIN，因為教學版的系統註冊就是管理員。
 
-回到第五題，答案是資料會全部消失。容器刪掉，它的可寫層就一起沒了。
+如果 name 顯示成問號，就是忘了加 `--default-character-set=utf8mb4`。
 
-這就是為什麼大家常聽到「容器不要拿來存資料」。我們現在的 taskboard-db 其實很脆弱，同事一個手滑 rm，開發資料就歸零。第七章我們會用 Volume 解決這個問題。
+回到第五題，答案是帳號和問卷會全部消失。容器刪掉，它的可寫層就一起沒了。
 
-請大家先不要刪掉 taskboard-db，後面幾章還會用到。
+這就是為什麼大家常聽到「容器不要拿來存資料」。我們現在的 survey-db 其實很脆弱，同事一個手滑 rm，開發資料就歸零。第七章我們會用 Volume 解決這個問題。
+
+請大家先不要刪掉 survey-db，後面幾章還會用到。
 -->
 
 ---
@@ -787,7 +820,7 @@ layout: default
 
 用開店來串，run 是開幕，ps 是巡店，stop 和 start 是打烊和開門，exec 是進去巡視，logs 是看監視器回放，rm 才是真的拆店。
 
-下一章，我們要學 Dockerfile，把 TaskBoard 自己打包成 Image。
+下一章，我們要學 Dockerfile，把問卷系統的前後端打包成 Image。
 -->
 
 ---

@@ -1,0 +1,165 @@
+<div class="apple-page apple-page--narrow">
+  @if (survey()) {
+    <a class="apple-back-link" routerLink="/home">
+      <mat-icon>chevron_left</mat-icon> 返回首頁
+    </a>
+
+    <header class="fill-header">
+      <p class="apple-eyebrow">問卷作答</p>
+      <h1 class="apple-title">{{ survey()?.title }}</h1>
+      <p class="fill-header__desc">
+        {{ survey()?.description || '感謝您撥冗填寫此問卷。' }}
+      </p>
+    </header>
+
+    <div class="apple-stepper" aria-label="填寫進度">
+      <div class="apple-step" [class.is-active]="!isConfirmPage()" [class.is-done]="isConfirmPage()">
+        <span class="apple-step-num">1</span>
+        <span>填寫內容</span>
+      </div>
+      <div class="apple-step-divider"></div>
+      <div class="apple-step" [class.is-active]="isConfirmPage()">
+        <span class="apple-step-num">2</span>
+        <span>預覽確認</span>
+      </div>
+    </div>
+
+    @if (!isConfirmPage()) {
+      <form [formGroup]="fillForm" (ngSubmit)="onGoToConfirm()" class="flex flex-col gap-5">
+        <mat-card class="apple-card">
+          <div class="fill-card-head">
+            <h2 class="fill-card-title">基本資訊</h2>
+            <p class="fill-card-sub">請留下聯絡方式，Email 將作為重複填寫檢查依據。</p>
+          </div>
+
+          <div class="apple-form-grid-2">
+            <mat-form-field appearance="outline" class="w-full">
+              <mat-label>姓名</mat-label>
+              <input matInput formControlName="name" placeholder="請輸入姓名">
+            </mat-form-field>
+
+            <mat-form-field appearance="outline" class="w-full">
+              <mat-label>手機</mat-label>
+              <input matInput formControlName="phone" placeholder="09xxxxxxxx">
+            </mat-form-field>
+
+            <mat-form-field appearance="outline" class="w-full">
+              <mat-label>Email</mat-label>
+              <input matInput formControlName="email" type="email" placeholder="example@mail.com">
+            </mat-form-field>
+
+            <mat-form-field appearance="outline" class="w-full">
+              <mat-label>年齡 (選填)</mat-label>
+              <input matInput formControlName="age" type="number">
+            </mat-form-field>
+          </div>
+        </mat-card>
+
+        @for (q of survey()?.questions; track q.id) {
+          <mat-card class="apple-card">
+            <div class="question-head">
+              <span class="question-num">Q{{ $index + 1 }}</span>
+              <h3 class="question-title">
+                {{ q.title }}
+                @if (q.required) {
+                  <span class="apple-required-mark">*</span>
+                }
+              </h3>
+            </div>
+
+            @if (q.type === 'SINGLE') {
+              <mat-radio-group [formControlName]="q.id!" class="option-list">
+                @for (opt of q.options; track opt.id) {
+                  <mat-radio-button [value]="opt.id" class="option-item">{{ opt.optionText }}</mat-radio-button>
+                }
+              </mat-radio-group>
+            }
+
+            @if (q.type === 'MULTI') {
+              <div class="option-list">
+                @for (opt of q.options; track opt.id) {
+                  <mat-checkbox
+                    class="option-item"
+                    (change)="onCheckboxChange(q.id!, opt.id!, $event.checked)"
+                    [checked]="fillForm.get(q.id!.toString())?.value?.includes(opt.id)">
+                    {{ opt.optionText }}
+                  </mat-checkbox>
+                }
+              </div>
+            }
+
+            @if (q.type === 'TEXT') {
+              <mat-form-field appearance="outline" class="w-full">
+                <mat-label>您的回答</mat-label>
+                <textarea matInput [formControlName]="q.id!" rows="3" placeholder="請在此輸入內容..."></textarea>
+              </mat-form-field>
+            }
+          </mat-card>
+        }
+
+        <div class="fill-actions">
+          <button mat-stroked-button type="button" routerLink="/home">取消</button>
+          <button mat-raised-button color="primary" type="submit" [disabled]="fillForm.invalid">
+            下一步：預覽確認 <mat-icon>arrow_forward</mat-icon>
+          </button>
+        </div>
+      </form>
+    } @else {
+      <mat-card class="apple-card">
+        <div class="confirm-head">
+          <span class="apple-pill apple-pill--ongoing">
+            <mat-icon class="confirm-pill-icon">check_circle</mat-icon>
+            請確認您的作答內容
+          </span>
+          <p class="fill-card-sub mt-2">確認無誤後點擊「確認提交」，送出後將無法修改。</p>
+        </div>
+
+        <div class="apple-summary-box mb-6">
+          <div class="summary-grid">
+            <div><span class="summary-label">姓名</span><span class="summary-val">{{ previewData().name }}</span></div>
+            <div><span class="summary-label">手機</span><span class="summary-val">{{ previewData().phone }}</span></div>
+            <div><span class="summary-label">Email</span><span class="summary-val">{{ previewData().email }}</span></div>
+            <div><span class="summary-label">年齡</span><span class="summary-val">{{ previewData().age || '未填寫' }}</span></div>
+          </div>
+        </div>
+
+        <div class="preview-answers">
+          @for (ans of previewData().answers; track ans.questionId) {
+            <div class="preview-answer-item">
+              <p class="preview-answer-q">{{ $index + 1 }}. {{ (survey()?.questions)![$index].title }}</p>
+              <div class="preview-answer-a">
+                @if (ans.answerText) {
+                  <p class="preview-text-box">{{ ans.answerText }}</p>
+                } @else if (ans.optionIds?.length) {
+                  <div class="preview-chips">
+                    @for (oId of ans.optionIds; track oId) {
+                      <span class="apple-pill apple-pill--not-started">
+                        {{ getOptionText(ans.questionId, oId) }}
+                      </span>
+                    }
+                  </div>
+                } @else {
+                  <span class="text-muted text-sm">(未作答)</span>
+                }
+              </div>
+            </div>
+          }
+        </div>
+
+        <div class="fill-actions confirm-actions">
+          <button mat-stroked-button type="button" (click)="isConfirmPage.set(false)">
+            <mat-icon>edit</mat-icon> 修改內容
+          </button>
+          <button mat-raised-button color="primary" type="button" (click)="onFinalSubmit()">
+            <mat-icon>send</mat-icon> 確認提交
+          </button>
+        </div>
+      </mat-card>
+    }
+  } @else {
+    <div class="apple-loading-state">
+      <mat-spinner diameter="40"></mat-spinner>
+      <p>正在讀取問卷內容...</p>
+    </div>
+  }
+</div>

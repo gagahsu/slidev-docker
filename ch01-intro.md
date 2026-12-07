@@ -58,44 +58,67 @@ layout: default
 - **為什麼需要容器化** — VM vs Container 的差異
 - **Docker 架構** — Client / Daemon / Registry 怎麼合作
 - **安裝與驗證** — 安裝 Docker Desktop、跑第一個 hello-world
-- **練習** — 用課程專案 TaskBoard 走一次 `docker run` 流程
+- **練習** — 用容器跑起動態問卷系統的 MySQL，讓本機 Spring Boot 直接連
 
 <!--
 今天的路線是這樣的。我們先從「為什麼」開始，看看容器化解決了什麼問題，順便比較容器和虛擬機。
 
-接著拆開 Docker 的架構，搞懂 Client、Daemon、Registry 各自負責什麼。最後實際安裝 Docker Desktop，並且用課程專案 TaskBoard 走一次 `docker run` 的完整流程。
+接著拆開 Docker 的架構，搞懂 Client、Daemon、Registry 各自負責什麼。最後實際安裝 Docker Desktop，並且用 `docker run` 跑起動態問卷系統的資料庫，讓大家本機的 Spring Boot 直接連上去，從此不用再自己裝 MySQL。
 -->
 
 ---
 layout: default
 ---
 
-# 課程貫穿專案：TaskBoard
+# 課程貫穿專案：Dynamic Survey 動態問卷系統
 
-這八章的範例與練習，都圍繞同一個專案 **TaskBoard（任務看板）**，剛好用上大家已經學過的三項技術：
+這八章的範例與練習，都使用大家在 **Ch47 實戰演練**親手做過的**動態問卷系統**：
 
-| 元件 | 技術 | 專案資料夾 | 之後的 Image |
+| 元件 | 技術 | 原專案資料夾 | 容器化後 |
 | --- | --- | --- | --- |
-| 前端 | Angular（build 後用 nginx 服務） | `taskboard-web/` | `taskboard-web:1.0.0` |
-| 後端 | Spring Boot + Gradle（Java 21） | `taskboard-api/` | `taskboard-api:1.0.0` |
-| 資料庫 | MySQL 8.4 | `db/init.sql` | `mysql:8.4`（官方 Image） |
+| 前端 | Angular 19 + Material + Chart.js | `frontend/` | `survey-web:1.0.0`（nginx） |
+| 後端 | Spring Boot 4 + Gradle（Java 21） | `dynamic-survey/` | `survey-api:1.0.0` |
+| 資料庫 | MySQL 8.4（表由 JPA 自動建立） | — | `mysql:8.4`（官方 Image） |
 
 ```
-瀏覽器 → taskboard-web (nginx :80) → taskboard-api (:8080) → taskboard-db (:3306)
+瀏覽器 → survey-web (nginx :80) → survey-api (:8080) → survey-db (:3306)
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-💡 <b>課程節奏：</b> 第 1～3 章先用官方 Image 把三個服務手動跑起來，第 4 章自己寫 Dockerfile 打包 API 與前端，第 5 章用 Compose 一次拉起整套，第 6～8 章處理網路、資料持久化與正式部署。
+🎯 <b>課程終點：</b> 上完第 8 章，前端、後端、資料庫各自跑在自己的 Container 裡，一行 <code>docker compose up -d</code> 起整套系統 — 瀏覽器註冊 → 建問卷 → 填問卷 → 看統計。
 </div>
 
 <!--
-在進入觀念之前，先介紹這門課的貫穿專案，TaskBoard 任務看板。
+在進入觀念之前，先介紹這門課的貫穿專案，就是大家在 Ch47 實戰演練親手做過的動態問卷系統。
 
-大家之前學過 Spring Boot、Angular 跟 MySQL，這門課不會再教這三項技術本身。我們要學的，是怎麼把這樣一個三層架構的專案容器化。
+這套系統大家已經很熟了：Angular 前端、Spring Boot 後端、MySQL 資料庫。這門課不會再教這三項技術本身，我們要學的，是怎麼把這個自己寫過的專案容器化。
 
-看表格的最後一欄，前端和後端之後會各自變成一個 Image，資料庫則直接用官方的 `mysql:8.4`。請求的路線很單純：瀏覽器先到 nginx，nginx 轉給 Spring Boot，Spring Boot 再去查 MySQL。
+看表格的最後一欄，前端和後端之後會各自變成一個 Image，資料庫直接用官方的 `mysql:8.4`。資料表不用自己建，Spring Boot 的 JPA 啟動時會自動幫我們建好。請求的路線很單純：瀏覽器先到 nginx，nginx 轉給 Spring Boot，Spring Boot 再去查 MySQL。
 
-要特別提醒，這八章是連續的。第一章手動跑起來的 MySQL 容器，第七章還會回來處理它的資料保存問題。所以每一章的練習，請盡量真的動手做過。
+最下面是這門課的終點。上完第八章，我們只要打一行 `docker compose up -d`，整套問卷系統就會跑起來。這八章是連續的，每一章都往這個終點前進一步，所以每一章的練習，請盡量真的動手做過。
+-->
+
+---
+
+# 課程路線圖
+
+| 章 | 對問卷系統做的事 |
+| --- | --- |
+| 1 | 用 `docker run` 跑起 `survey-db`，本機 Spring Boot 直接連（不用再裝 MySQL） |
+| 2 | 下載會用到的基礎 Image，認識 layer 與 tag |
+| 3 | 三個容器的生命週期、環境變數、`exec` 進 MySQL 查資料、看 logs |
+| 4 | **改程式**（前端改相對路徑）→ 寫 API 與前端的 Dockerfile |
+| 5 | **改程式**（加 actuator）→ 用 Compose 一次拉起三個服務 |
+| 6 | 自訂網路、nginx 反向代理 `/api`、為什麼不用改 CORS |
+| 7 | Volume：刪容器問卷還在、備份還原、log 掛載 |
+| 8 | `.env` 管密碼、推上 Docker Hub、healthcheck / 資源限制 → **終點驗收** |
+
+<!--
+這是整門課的路線圖，每一章都對問卷系統做一件具體的事。
+
+特別注意第四章和第五章標了「改程式」。要把專案容器化，原本的程式碼有兩個地方一定要改：前端呼叫 API 的網址，以及後端要多一個健康檢查的端點。為什麼要改、怎麼改，到那兩章會一步一步帶大家做。
+
+其他章節都不用動程式碼，只靠 Docker 的設定就能完成。
 -->
 
 ---
@@ -130,7 +153,7 @@ class: flex flex-col justify-center items-center text-center
 
 生活一點來說，容器就像便當盒。飯、菜、湯分開裝好，帶到哪裡打開都是同樣的味道。
 
-拉回 TaskBoard，前端、API、資料庫就可以分別放進三個容器，彼此不會互相干擾。不過要注意，Container 不是虛擬機，這個差異我們下一頁馬上來看。
+拉回問卷系統，前端、API、資料庫就可以分別放進三個容器，彼此不會互相干擾。不過要注意，Container 不是虛擬機，這個差異我們下一頁馬上來看。
 -->
 
 ---
@@ -215,12 +238,13 @@ Docker 有三個關鍵角色。Client 是我們打指令的地方，Daemon 是�
 
 # 指令怎麼流動：以 docker run 為例
 
-當我們打下 `docker run` 這個指令，背後其實是 Client、Daemon、Registry 三方合作的結果。這裡直接把 TaskBoard 的資料庫跑起來：
+當我們打下 `docker run` 這個指令，背後其實是 Client、Daemon、Registry 三方合作的結果。這裡直接把問卷系統的資料庫跑起來：
 
 ```bash
-docker run -d --name taskboard-db -p 3307:3306 \
+docker run -d --name survey-db -p 3307:3306 \
   -e MYSQL_ROOT_PASSWORD=rootpw \
-  -e MYSQL_DATABASE=taskboard \
+  -e MYSQL_DATABASE=dynamic_survey \
+  -e MYSQL_USER=survey -e MYSQL_PASSWORD=surveypw \
   mysql:8.4
 ```
 
@@ -233,15 +257,15 @@ docker run -d --name taskboard-db -p 3307:3306 \
 執行後，我們就能用平常慣用的 MySQL Workbench 或 DBeaver，連到 `localhost:3307` 使用這個資料庫。
 
 <!--
-這一頁我們直接拿 TaskBoard 的資料庫，走一次 `docker run` 背後的流程。
+這一頁我們直接拿問卷系統的資料庫，走一次 `docker run` 背後的流程。
 
-先看參數。`-d` 讓容器在背景執行，`--name taskboard-db` 幫容器取名字，之後所有指令都用這個名字操作它。`-e` 是帶環境變數進去，MySQL 官方 Image 就是靠這兩個變數設定 root 密碼和建立資料庫。
+先看參數。`-d` 讓容器在背景執行，`--name survey-db` 幫容器取名字，之後所有指令都用這個名字操作它。`-e` 是帶環境變數進去，MySQL 官方 Image 就是靠這些變數設定 root 密碼、建立 `dynamic_survey` 資料庫，以及建立一個專用帳號 `survey`。
 
 `-p 3307:3306` 是 port 映射，左邊是我們電腦的 port，右邊是容器裡的 port。主機用 3307 而不是 3306，是因為很多人電腦本來就裝了 MySQL，佔用了 3306，這樣可以避開衝突。
 
 流程就是下面這五步。Client 把指令送給 Daemon，Daemon 先找本機有沒有 `mysql:8.4`，沒有就去 Registry 下載，接著建立並啟動容器。
 
-第一次執行要等下載，這是正常的。執行完會印出一長串容器 ID，接著用 DBeaver 連 `localhost:3307`，就能看到一個叫 taskboard 的空資料庫。
+第一次執行要等下載，這是正常的。執行完會印出一長串容器 ID，接著用 DBeaver 連 `localhost:3307`，就能看到一個叫 dynamic_survey 的空資料庫。
 -->
 
 ---
@@ -659,18 +683,56 @@ docker run hello-world
 -->
 
 ---
+
+# 讓本機的 Spring Boot 連上容器裡的 MySQL
+
+原本 `application.properties` 連 `localhost:3306`、帳號 `root/root`。**不改檔案**，啟動時用環境變數覆蓋：
+
+```bash
+# macOS / Linux / Git Bash（在 dynamic-survey/ 目錄下）
+SPRING_DATASOURCE_URL="jdbc:mysql://localhost:3307/dynamic_survey?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true" \
+SPRING_DATASOURCE_USERNAME=survey \
+SPRING_DATASOURCE_PASSWORD=surveypw \
+./gradlew bootRun
+```
+
+```powershell
+# Windows PowerShell
+$env:SPRING_DATASOURCE_URL="jdbc:mysql://localhost:3307/dynamic_survey?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true"
+$env:SPRING_DATASOURCE_USERNAME="survey"; $env:SPRING_DATASOURCE_PASSWORD="surveypw"
+.\gradlew bootRun
+```
+
+<div class="mt-2 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+💡 Spring Boot 的 <b>relaxed binding</b>：環境變數 <code>SPRING_DATASOURCE_URL</code> 自動對應 <code>spring.datasource.url</code>，優先權比 properties 檔高。啟動後 JPA（<code>ddl-auto=update</code>）自動在容器的 MySQL 建好 <code>users</code>、<code>surveys</code> 等表。
+</div>
+
+<!--
+MySQL 容器跑起來之後，馬上讓它派上用場：讓大家本機原本的 Spring Boot 直接連上去。
+
+原本的 `application.properties` 寫的是連 `localhost:3306`，帳號密碼是 root。我們不去改這個檔案，而是在啟動的時候用環境變數蓋掉它。這是 Spring Boot 內建的功能，叫做 relaxed binding，環境變數 `SPRING_DATASOURCE_URL` 會自動對應到 `spring.datasource.url`，而且環境變數的優先權比 properties 檔還高。
+
+注意 port 是 3307，因為我們剛剛把容器映射到主機的 3307。帳號密碼則換成剛剛建立的 `survey` 和 `surveypw`。
+
+用 IntelliJ 的同學，也可以在 Run Configuration 的 Environment variables 欄位填這三個變數，效果一樣。
+
+啟動之後，JPA 會自動在容器裡的 MySQL 建好所有資料表。再打開前端 `ng serve`，問卷系統就能照常使用，只是資料庫換成了 Docker 裡的那一個。這個「用環境變數覆蓋設定」的技巧，後面每一章都會一直用到。
+-->
+
+---
 layout: default
 ---
 
-# 練習：走一遍 TaskBoard 資料庫的啟動流程
+# 練習：走一遍問卷系統資料庫的啟動流程
 ### 任務說明
 
 假設我們在一台剛裝好 Docker Desktop、從來沒下載過任何 Image 的電腦上，執行：
 
 ```bash
-docker run -d --name taskboard-db -p 3307:3306 \
+docker run -d --name survey-db -p 3307:3306 \
   -e MYSQL_ROOT_PASSWORD=rootpw \
-  -e MYSQL_DATABASE=taskboard \
+  -e MYSQL_DATABASE=dynamic_survey \
+  -e MYSQL_USER=survey -e MYSQL_PASSWORD=surveypw \
   mysql:8.4
 ```
 
@@ -681,20 +743,20 @@ docker run -d --name taskboard-db -p 3307:3306 \
 <!--
 接下來是本章的練習。
 
-假設我們在一台剛裝好 Docker、從來沒下載過任何 Image 的電腦上，執行這段建立 TaskBoard 資料庫的指令。請寫出從指令送出到容器啟動的完整步驟，標出 Client、Daemon、Registry 各負責哪一段。
+假設我們在一台剛裝好 Docker、從來沒下載過任何 Image 的電腦上，執行這段建立問卷系統資料庫的指令。請寫出從指令送出到容器啟動的完整步驟，標出 Client、Daemon、Registry 各負責哪一段。
 
 第三小題請大家想一想：如果同事把 port 改成 3306，而他的電腦本來就裝了 MySQL，會發生什麼事？
 
 我們先暫停一下，自己動手試試看。
 
-【講師】給大家三到五分鐘，鼓勵實際執行指令，這個 taskboard-db 容器後面幾章都會用到。
+【講師】給大家三到五分鐘，鼓勵實際執行指令，這個 survey-db 容器後面幾章都會用到。
 -->
 
 ---
 layout: default
 ---
 
-# 練習：走一遍 TaskBoard 資料庫的啟動流程
+# 練習：走一遍問卷系統資料庫的啟動流程
 ### 解題提示
 
 1. 回顧「指令怎麼流動：以 docker run 為例」那五個步驟
@@ -769,9 +831,9 @@ layout: end
 有任何問題嗎？
 
 <!--
-這一章就到這裡。我們從容器化的動機出發，一路走到親手把 Docker 裝起來、跑起第一個資料庫容器。
+這一章就到這裡。我們從容器化的動機出發，一路走到親手把 Docker 裝起來、跑起第一個資料庫容器，還讓本機的 Spring Boot 連了上去。
 
-接下來，記得讓 taskboard-db 這個容器留著，後面幾章都會繼續用到它。我們下一章見。
+接下來，記得讓 survey-db 這個容器留著，後面幾章都會繼續用到它。我們下一章見。
 
 【講師】開放 Q&A，可以引導大家回想 VM 和 Container 的差異、Docker 架構或安裝過程的問題。
 -->

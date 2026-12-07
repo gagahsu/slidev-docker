@@ -1,0 +1,57 @@
+<div class="apple-auth-shell">
+  <mat-card class="apple-auth-card">
+    <div class="apple-auth-header">
+      <div class="apple-auth-badge">
+        <mat-icon>person_add_alt_1</mat-icon>
+      </div>
+      <h1 class="apple-auth-title">建立您的帳號</h1>
+      <p class="apple-auth-subtitle">填寫基本資料，立即開始建立與管理問卷</p>
+    </div>
+
+    <form [formGroup]="registerForm" (ngSubmit)="onSubmit()" class="flex flex-col gap-3">
+      <mat-form-field appearance="outline" class="w-full">
+        <mat-label>姓名 (Name)</mat-label>
+        <input matInput formControlName="name" autocomplete="name" placeholder="請輸入您的姓名">
+        @if (registerForm.get('name')?.hasError('required')) {
+          <mat-error>姓名為必填</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="w-full">
+        <mat-label>電子郵件 (Email)</mat-label>
+        <input matInput formControlName="email" type="email" autocomplete="email" placeholder="name@example.com">
+        @if (registerForm.get('email')?.hasError('required')) {
+          <mat-error>Email 為必填</mat-error>
+        }
+        @if (registerForm.get('email')?.hasError('email')) {
+          <mat-error>Email 格式錯誤</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="w-full">
+        <mat-label>密碼 (Password)</mat-label>
+        <input matInput formControlName="password" type="password" autocomplete="new-password" placeholder="至少 6 位字元">
+        @if (registerForm.get('password')?.hasError('required')) {
+          <mat-error>密碼為必填</mat-error>
+        }
+        @if (registerForm.get('password')?.hasError('minlength')) {
+          <mat-error>密碼長度需至少 6 位</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="w-full">
+        <mat-label>電話 (Phone，選填)</mat-label>
+        <input matInput formControlName="phone" autocomplete="tel" placeholder="09xxxxxxxx">
+      </mat-form-field>
+
+      <button mat-raised-button color="primary" type="submit" class="apple-btn-block mt-2" [disabled]="registerForm.invalid">
+        確認註冊
+      </button>
+
+      <div class="auth-footer">
+        <span>已經有帳號了？</span>
+        <a routerLink="/login" class="apple-link">返回登入</a>
+      </div>
+    </form>
+  </mat-card>
+</div>

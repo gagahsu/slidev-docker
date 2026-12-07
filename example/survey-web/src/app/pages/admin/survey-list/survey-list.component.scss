@@ -1,0 +1,72 @@
+.create-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.search-btn {
+  height: 52px !important;
+  padding-inline: 22px !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  @media (max-width: 640px) {
+    width: 100%;
+    height: 44px !important;
+  }
+}
+
+.col-id {
+  color: var(--apple-text-tertiary) !important;
+  font-variant-numeric: tabular-nums;
+  width: 78px;
+}
+
+.col-title {
+  font-weight: 500;
+}
+
+.col-period {
+  color: var(--apple-text-secondary) !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.action-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+
+  button {
+    transition: background-color 0.16s ease, color 0.16s ease, opacity 0.16s ease;
+
+    &:not(:disabled) {
+      background-color: var(--apple-gray-bg);
+      color: var(--apple-text-primary);
+
+      &:hover {
+        background-color: var(--apple-blue-bg);
+        color: var(--apple-blue);
+      }
+
+      &.btn-delete:hover {
+        background-color: var(--apple-red-bg);
+        color: var(--apple-red);
+      }
+    }
+
+    &:disabled {
+      background-color: transparent;
+      color: var(--apple-text-tertiary);
+      opacity: 0.28;
+    }
+  }
+}
+
+.table-empty {
+  padding: 48px 20px !important;
+  text-align: center;
+  color: var(--apple-text-secondary) !important;
+}

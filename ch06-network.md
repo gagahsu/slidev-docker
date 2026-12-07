@@ -44,9 +44,9 @@ style: |
 <!--
 歡迎來到第六章，網路設定。
 
-上一章我們用 Compose，讓 API 直接寫 db 就連上了資料庫，但當時沒有解釋為什麼。而在第三章，我們還被迫寫了一個不太好看的 `host.docker.internal`。
+上一章我們用 Compose，讓後端直接寫 survey-db 就連上了資料庫，但當時沒有解釋為什麼。而在第三章，我們還被迫寫了一個不太好看的 `host.docker.internal`。
 
-這一章就要把背後的原理講清楚。容器之間要怎麼找到彼此？外部使用者又要怎麼連進來？學完之後，我們能讓 TaskBoard 只開一個對外的入口，後端和資料庫都安全地藏在內部網路裡。
+這一章就要把背後的原理講清楚。容器之間要怎麼找到彼此？外部使用者又要怎麼連進來？學完之後，我們能讓問卷系統只開一個對外的入口，後端和資料庫都安全地藏在內部網路裡。
 -->
 
 ---
@@ -80,7 +80,7 @@ class: flex flex-col justify-center items-center text-center
 
 # 什麼是 Docker Network？
 
-多個 Container 各自運作於獨立沙盒，沒有網路設定時彼此互相看不到。TaskBoard 的 `taskboard-api` 要連 `taskboard-db`、前端要連後端，靠的全是 Docker Network。
+多個 Container 各自運作於獨立沙盒，沒有網路設定時彼此互相看不到。問卷系統的 `survey-api` 要連 `survey-db`、前端要連後端，靠的全是 Docker Network。
 
 Docker Network 負責建立 Container 之間的通訊管道：
 
@@ -93,7 +93,7 @@ Docker 提供多種 **Network Driver（網路驅動程式）**，各代表不同
 - `none`：完全隔離，無對外連線
 
 <!--
-直接想 TaskBoard 的三個容器，前端、後端、資料庫。如果什麼都不設定，它們其實各自待在獨立的沙盒裡，彼此看不見。第三章我們繞一大圈寫 `host.docker.internal`，就是因為當時沒有設定網路。
+直接想問卷系統的三個容器，前端、後端、資料庫。如果什麼都不設定，它們其實各自待在獨立的沙盒裡，彼此看不見。第三章我們繞一大圈寫 `host.docker.internal`，就是因為當時沒有設定網路。
 
 Docker Network 的工作，就是建立容器之間的通訊管道。Docker 提供了幾種 Network Driver，各代表不同的通訊規則。
 
@@ -114,9 +114,9 @@ Docker Network 的工作，就是建立容器之間的通訊管道。Docker 提�
 
 ```bash
 # 三種模式的基本語法
-docker run --network bridge taskboard-api:1.0.0   # 預設，TaskBoard 用這個
-docker run --network host taskboard-api:1.0.0     # 直接佔用主機 8080
-docker run --network none taskboard-api:1.0.0     # 連不到 DB，起不來
+docker run --network bridge survey-api:1.0.0   # 預設，問卷系統用這個
+docker run --network host survey-api:1.0.0     # 直接佔用主機 8080
+docker run --network none survey-api:1.0.0     # 連不到 DB，起不來
 ```
 
 <!--
@@ -128,7 +128,7 @@ host 會移除容器和主機之間的網路隔離，容器直接借用主機的
 
 none 則是完全隔離，容器連對外連線的能力都沒有，通常用在不需要網路的批次運算。
 
-下面是三種模式的語法，都是用 `--network` 指定。TaskBoard 全程使用 bridge。要注意 host 模式在 Windows 和 Mac 的 Docker Desktop 上有限制，行為跟 Linux 不一樣。
+下面是三種模式的語法，都是用 `--network` 指定。問卷系統全程使用 bridge。要注意 host 模式在 Windows 和 Mac 的 Docker Desktop 上有限制，行為跟 Linux 不一樣。
 -->
 
 ---
@@ -137,12 +137,12 @@ none 則是完全隔離，容器連對外連線的能力都沒有，通常用在
 
 ```bash
 # bridge：預設模式，Container 會拿到獨立的私有 IP
-docker run -d --name taskboard-db mysql:8.4
-docker inspect -f '{{.NetworkSettings.IPAddress}}' taskboard-db
+docker run -d --name survey-db mysql:8.4
+docker inspect -f '{{.NetworkSettings.IPAddress}}' survey-db
 # 172.17.0.2
 
 # host：不再有獨立 IP，Spring Boot 的 8080 直接等於主機的 8080
-docker run -d --network host --name taskboard-api taskboard-api:1.0.0
+docker run -d --network host --name survey-api survey-api:1.0.0
 # 不用 -p，但如果本機 IDE 也在跑 8080，就直接衝突
 
 # none：完全沒有網路介面
@@ -157,7 +157,7 @@ docker run --rm --network none alpine ip addr
 
 第二段用 host 模式跑 Spring Boot，容器裡的 8080 就直接等於主機的 8080，不需要 `-p`。但代價是沒有隔離，很多人 IDE 裡本來就開著一個 8080 的服務，兩個就會直接衝突。
 
-第三段用 none 模式，進去看網路介面，只剩下 loopback。如果 taskboard-api 掛在 none 上，它連資料庫都找不到，啟動就會失敗。
+第三段用 none 模式，進去看網路介面，只剩下 loopback。如果 survey-api 掛在 none 上，它連資料庫都找不到，啟動就會失敗。
 
 結論是三種模式的行為完全不同，絕大多數情況，用 bridge 就對了。
 -->
@@ -226,16 +226,16 @@ Container 內監聽的 port（例如 80）屬於自己的網路空間，主機�
 
 ```bash
 # 前端：主機 8080 對應容器 80，同事也能用你的 IP 連進來看
-docker run -d -p 8080:80 --name taskboard-web taskboard-web:1.0.0
+docker run -d -p 8080:80 --name survey-web survey-web:1.0.0
 
 # 資料庫：只允許本機連線，外部連不進來（開發機的正確做法）
-docker run -d -p 127.0.0.1:3307:3306 --name taskboard-db mysql:8.4
+docker run -d -p 127.0.0.1:3307:3306 --name survey-db mysql:8.4
 
 # 讓 Docker 自動挑一個沒被佔用的主機 port（會用 Dockerfile 裡的 EXPOSE 8080）
-docker run -d -P --name taskboard-api taskboard-api:1.0.0
+docker run -d -P --name survey-api survey-api:1.0.0
 
 # 查詢實際映射到哪個 port
-docker port taskboard-api
+docker port survey-api
 # 8080/tcp -> 0.0.0.0:32768
 ```
 
@@ -248,7 +248,7 @@ docker port taskboard-api
 
 第三段的大寫 `-P`，適合同時跑好幾個測試環境、不想自己分配 port 的時候。因為 port 是隨機的，要用最後一行的 `docker port` 查詢，才知道實際是哪一個。
 
-第一段跑完，打開瀏覽器連 localhost 的 8080，就能看到 TaskBoard 的畫面。
+第一段跑完，打開瀏覽器連 localhost 的 8080，就能看到問卷系統的畫面。
 -->
 
 ---
@@ -336,39 +336,38 @@ Container 加入自訂網路後，Docker 會啟動內建 **DNS Server（位址 1
 # 自訂 Network — 範例
 
 ```bash
-# 1. 建立 TaskBoard 專用網路
-docker network create taskboard-net
+# 1. 建立問卷系統專用網路
+docker network create survey-net
 
 # 2. 資料庫加入網路，不對外開 port
-docker run -d --network taskboard-net --name taskboard-db \
-  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=taskboard \
-  -e MYSQL_USER=appuser -e MYSQL_PASSWORD=apppw mysql:8.4
+docker run -d --network survey-net --name survey-db \
+  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=dynamic_survey \
+  -e MYSQL_USER=survey -e MYSQL_PASSWORD=surveypw mysql:8.4
 
 # 3. 後端加入同一網路，連線字串終於可以寫服務名稱了
-docker run -d --network taskboard-net -p 8081:8080 --name taskboard-api \
-  -e SPRING_DATASOURCE_URL=jdbc:mysql://taskboard-db:3306/taskboard \
-  -e SPRING_DATASOURCE_USERNAME=appuser \
-  -e SPRING_DATASOURCE_PASSWORD=apppw \
-  taskboard-api:1.0.0
+docker run -d --network survey-net -p 8081:8080 --name survey-api \
+  -e SPRING_DATASOURCE_URL="jdbc:mysql://survey-db:3306/dynamic_survey?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true" \
+  -e SPRING_DATASOURCE_USERNAME=survey -e SPRING_DATASOURCE_PASSWORD=surveypw \
+  survey-api:1.0.0
 
 # 4. 驗證 DNS 解析
-docker exec taskboard-api ping -c 2 taskboard-db
-# PING taskboard-db (172.18.0.2): 56 data bytes
+docker exec survey-api ping -c 2 survey-db
+# PING survey-db (172.18.0.2): 56 data bytes
 # 64 bytes from 172.18.0.2: seq=0 ttl=64 time=0.085 ms
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-💡 <b>對照第三章：</b> 當時被迫寫 <code>host.docker.internal:3307</code>（繞出容器再繞回來），現在直接寫 <code>taskboard-db:3306</code> — 容器內走的是內部網路，用的是 MySQL 原本的 3306，不是主機映射的 3307。
+💡 <b>對照第三章：</b> 當時被迫寫 <code>host.docker.internal:3307</code>（繞出容器再繞回來），現在直接寫 <code>survey-db:3306</code> — 容器內走的是內部網路，用的是 MySQL 原本的 3306，不是主機映射的 3307。
 </div>
 
 <!--
 這一頁是整章最重要的一頁，我們終於把第三章那個寫法修好了。
 
-第一步建立 taskboard-net，就像新建了一個有住戶名冊的社區。
+第一步建立 survey-net，就像新建了一個有住戶名冊的社區。
 
 第二步，資料庫加入網路，而且注意這次完全沒有 `-p`。API 是從網路內部連過來的，不需要經過主機。資料庫不對外開放，這是正式環境的標準做法。
 
-第三步是重點。連線字串從 `host.docker.internal:3307` 變成 `taskboard-db:3306`，主機名稱和 port 都改了。
+第三步是重點。連線字串從 `host.docker.internal:3307` 變成 `survey-db:3306`，主機名稱和 port 都改了。
 
 這個 port 的變化，是最多人卡住的地方。3307 是 `-p` 映射給主機看的 port。現在 API 從內部網路直接找資料庫，這條路上根本沒有經過 `-p`，所以要用 MySQL 在容器裡真正監聽的 3306。簡單記法是，容器對容器，一律用容器內的原始 port。
 
@@ -383,7 +382,7 @@ docker exec taskboard-api ping -c 2 taskboard-db
 | --- | --- |
 | ⚠️ 版本注意 | 舊式的 `--link` 容器連結參數已經不建議使用（deprecated），現行做法一律改用自訂 bridge network，DNS 會自動解析容器名稱 |
 | 隔離性 | 只有加入同一個自訂網路的 Container 才能互相通訊，不同網路之間預設是隔離的，比預設 bridge 網路「大家都能互連」更安全 |
-| 與 Docker Compose 的關係 | 第五章的 `compose.yaml` 之所以能直接寫 `jdbc:mysql://db:3306/...`，就是因為 Compose 自動幫我們建了一個自訂網路，服務名稱天生就能互相解析 |
+| 與 Docker Compose 的關係 | 第五章的 `compose.yaml` 之所以能直接寫 `jdbc:mysql://survey-db:3306/...`，就是因為 Compose 自動幫我們建了一個自訂網路，服務名稱天生就能互相解析 |
 
 <!--
 這一頁整理三個重點。
@@ -392,7 +391,7 @@ docker exec taskboard-api ping -c 2 taskboard-db
 
 第二，隔離性。只有加入同一個自訂網路的容器，才能互相溝通。不相關的服務不會意外連上彼此，比預設網路更安全。反過來說，兩個容器掛在不同網路，一樣找不到對方。
 
-第三，回頭解答上一章的謎。Compose 裡直接寫 db 就能連上，是因為 Compose 自動幫我們建了一個自訂網路，再把所有服務加進去。所以 Compose 不是魔法，只是把今天手動打的這些指令包起來了。
+第三，回頭解答上一章的謎。Compose 裡直接寫 survey-db 就能連上，是因為 Compose 自動幫我們建了一個自訂網路，再把所有服務加進去。所以 Compose 不是魔法，只是把今天手動打的這些指令包起來了。
 -->
 
 ---
@@ -401,46 +400,113 @@ layout: default
 
 # 實戰：nginx 反向代理 /api
 
-前端 Angular 打 `http://localhost:8081/api/tasks` 會遇到 **CORS 跨域**問題。實務解法：讓 nginx 把 `/api` 轉發給後端，瀏覽器眼中只有一個來源。
+第四章放進 `survey-web` Image 的 `nginx.conf`，現在一行一行看懂它：
 
-```nginx
-# taskboard-web/nginx.conf
+```nginx {5-6|8-14|16-18}
 server {
-  listen 80;
+    listen 80;
+    root  /usr/share/nginx/html;
 
-  location / {                          # Angular 路由 fallback
-    root /usr/share/nginx/html;
-    try_files $uri $uri/ /index.html;
-  }
+    resolver 127.0.0.11 valid=10s;              # Docker 內建 DNS
+    set $api_upstream http://survey-api:8080;   # 用變數 → 啟動時不急著解析
 
-  location /api/ {                      # 轉發給後端容器
-    proxy_pass http://taskboard-api:8080/api/;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-  }
+    location /api/ {                            # /api 開頭 → 轉給後端容器
+        proxy_pass $api_upstream;
+        proxy_set_header Host              $http_host;   # 帶 port！
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location / {                                # Angular SPA fallback
+        try_files $uri $uri/ /index.html;
+    }
 }
 ```
 
-<div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-💡 <b>成果：</b> Angular 的 <code>environment.apiUrl</code> 直接寫 <code>/api</code>（相對路徑）即可 — 開發、測試、正式環境完全不用改前端程式碼。
-</div>
-
 <!--
-這一頁把今天學的 DNS 解析，用在一個真實的痛點上。做過 Angular 專案的同學，應該都遇過 CORS 跨域問題。
+這一頁把今天學的 DNS 解析，用在問卷系統真正的架構上。第四章我們先照抄了這份 nginx.conf，現在來一行一行看懂它。
 
-前端在 8080，後端在 8081，瀏覽器認為這是兩個不同的來源，請求會被擋下來。
+[click] 先看最上面兩行。127.0.0.11 是 Docker 在每個自訂網路裡內建的 DNS 伺服器，剛剛 ping survey-db 能解析，就是靠它。下一行把後端位址存進變數。為什麼要多此一舉？因為 nginx 如果直接在 proxy_pass 寫主機名稱，啟動的時候就會去解析，萬一 survey-api 容器還沒起來，nginx 會直接啟動失敗。用變數的話，nginx 會等到真的有請求進來才去問 DNS，前端容器就能先起來。
 
-比較好的做法是反向代理。先看第二個 location。瀏覽器呼叫 `/api/tasks`，nginx 收到之後，在容器網路內部轉發給 `taskboard-api:8080`。這個主機名稱，就是剛才學的容器名稱解析。從瀏覽器的角度，它從頭到尾只跟一個網站說話，不會跨域。
+[click] 中間是重點，`/api/` 開頭的請求，在容器網路內部轉發給 survey-api 的 8080。這個主機名稱，就是剛才學的容器名稱解析。下面幾行 header 是把使用者原本的資訊帶給後端，其中 Host 那行有個陷阱，等一下專門講。
 
-再看第一個 location 的 try_files。Angular 的路由都在前端，使用者在某個頁面重新整理，nginx 會去找一個不存在的檔案，回傳 404。try_files 的意思是找不到就回 index.html，讓 Angular 自己處理路由。
-
-結果是 Angular 的 API 位址直接寫相對路徑 `/api`，各個環境都不用改前端程式。
-
-【講師】可補充 proxy_pass 結尾有沒有寫路徑，轉發出去的網址會不同，要跟後端 Controller 的路徑對得上。
+[click] 最後是 try_files。Angular 的路由都在前端，使用者在 `/admin` 這種頁面按重新整理，nginx 會去找一個叫 admin 的檔案，找不到就回 404。try_files 的意思是：找不到檔案就回 index.html，讓 Angular 自己處理路由。
 -->
 
 ---
-layout: default
+
+# 為什麼同源之後，CORS 不用改？
+
+<div class="grid grid-cols-2 gap-4 text-sm">
+<div class="p-3 rounded" style="background:#fff8e6; border-left:4px solid #e3b341;">
+<b>Ch47 開發時</b><br/>
+頁面 <code>localhost:4200</code> → API <code>localhost:8080</code><br/>
+port 不同 = <b>跨來源</b> → 瀏覽器要求後端回 CORS header<br/>
+→ 所以 <code>SecurityConfig</code> 才設定允許 <code>http://localhost:4200</code>
+</div>
+<div class="p-3 rounded" style="background:#e6f7f2; border-left:4px solid #5eada0;">
+<b>容器化之後</b><br/>
+頁面 <code>localhost:8080</code> → API <code>localhost:8080/api</code><br/>
+協定、主機、port 都一樣 = <b>同源</b> → 瀏覽器<b>根本不檢查 CORS</b><br/>
+→ <code>SecurityConfig</code> <b>一行都不用改</b>
+</div>
+</div>
+
+```
+瀏覽器 ──(同一個 localhost:8080)──▶ nginx ──(容器網路內部)──▶ survey-api:8080
+         瀏覽器只看得到這一段                 瀏覽器完全看不到這一段
+```
+
+<div class="mt-2 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+💡 CORS 是<b>瀏覽器</b>的規則，nginx 轉發給後端是伺服器對伺服器，不受 CORS 管。這就是第四章把 API 網址改成相對路徑 <code>/api</code> 的真正目的。
+</div>
+
+<!--
+做過 Ch47 的同學，應該都記得 CORS。當時前端在 4200，後端在 8080，port 不一樣，瀏覽器就認為是兩個不同的來源，所以後端的 SecurityConfig 要特別設定允許 localhost 4200。
+
+那容器化之後，SecurityConfig 要不要把 4200 改成 8080？答案是不用，一行都不用改。
+
+因為現在頁面從 localhost 8080 來，API 也打 localhost 8080 的 /api，協定、主機、port 完全一樣，這叫同源。同源的請求，瀏覽器根本不會做 CORS 檢查。
+
+至於 nginx 再轉給後端那一段，是伺服器對伺服器，發生在容器網路裡，瀏覽器完全看不到。CORS 是瀏覽器的規則，管不到這裡。
+
+這就是第四章要把 API 網址改成相對路徑的真正原因。改成相對路徑，加上 nginx 反向代理，一次解決了「找不到後端」和「跨來源」兩個問題。
+-->
+
+---
+
+# 注意事項：`$host` vs `$http_host` 的 403 陷阱
+
+很多教學寫 `proxy_set_header Host $host;`，套在問卷系統會出現：**登入、註冊（POST）回 403，但查詢（GET）正常**。
+
+| 變數 | 瀏覽器送 `Host: localhost:8080` 時，nginx 轉給後端的值 |
+| --- | --- |
+| `$host` | `localhost`（**port 被丟掉**） |
+| `$http_host` | `localhost:8080`（原封不動） |
+
+1. 瀏覽器送 POST，帶 `Origin: http://localhost:8080`
+2. 後端收到的 `Host` 是 `localhost`（少了 port）→ Spring 判斷 Origin 與自己**不同源**
+3. 於是套用 CORS 規則，`localhost:8080` 不在允許清單（只有 4200）→ **403 Invalid CORS request**
+
+<div class="mt-2 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
+✅ 解法：用 <code>$http_host</code>，讓後端看到的 Host 與瀏覽器的 Origin 一致 → 判定同源 → 不做 CORS 檢查。
+</div>
+
+<!--
+這一頁是實際把問卷系統容器化時踩到的坑，非常值得記下來。
+
+網路上很多 nginx 範例寫的是 `$host`。套在我們的專案，會出現一個很詭異的現象：瀏覽問卷這種 GET 請求都正常，但只要登入、註冊這種 POST，就回 403。
+
+原因是 `$host` 只有主機名稱，會把 port 丟掉。瀏覽器送 POST 的時候會帶 Origin，寫著 localhost 8080。後端收到的 Host 卻只有 localhost，沒有 port。Spring 一比對，覺得 Origin 跟自己不一樣，判定這是跨來源請求，就去查 CORS 允許清單。清單裡只有 4200，於是回 403。
+
+GET 為什麼沒事？因為瀏覽器同源的 GET 通常不帶 Origin，Spring 不會去比對。
+
+解法是改用 `$http_host`，它是瀏覽器送來的 Host 原封不動，包含 port。後端看到的 Host 跟 Origin 一致，判定同源，就不會做 CORS 檢查了。
+
+遇到「GET 正常、POST 403」，第一個就檢查這行。
+-->
+
 ---
 
 # 練習 1：讓 API 用名稱連上資料庫
@@ -450,16 +516,16 @@ layout: default
 
 **目標：**
 
-1. 建立一個名為 `taskboard-net` 的自訂網路
-2. 啟動 `taskboard-db`（`mysql:8.4`）加入這個網路，**不要加 `-p`**
-3. 啟動 `taskboard-api` 加入同一個網路，`-p 8081:8080`，連線字串改用服務名稱
-4. 用 `docker exec` 驗證 API 容器能 ping 通 `taskboard-db`
-5. 看 `docker logs taskboard-api`，確認 Spring Boot 成功啟動、沒有 `Communications link failure`
+1. 建立一個名為 `survey-net` 的自訂網路
+2. 啟動 `survey-db`（`mysql:8.4`）加入這個網路，**不要加 `-p`**
+3. 啟動 `survey-api` 加入同一個網路，`-p 8081:8080`，連線字串改用服務名稱
+4. 用 `docker exec` 驗證 API 容器能 ping 通 `survey-db`
+5. 看 `docker logs survey-api`，確認 Spring Boot 成功啟動、沒有 `Communications link failure`
 
 <!--
 接下來是練習一，把第三章那個 `host.docker.internal` 的寫法徹底修掉。
 
-任務是建立 taskboard-net，讓資料庫和 API 都加入這個網路。資料庫不要加 `-p`，API 的連線字串改用容器名稱。最後用 ping 和 log 驗證。
+任務是建立 survey-net，讓資料庫和 API 都加入這個網路。資料庫不要加 `-p`，API 的連線字串改用容器名稱。最後用 ping 和 log 驗證。
 
 請大家想一個問題：資料庫沒有對外開放任何 port，API 還連得到它嗎？為什麼？
 
@@ -478,24 +544,24 @@ layout: default
 ### 提示說明
 
 ```bash
-docker network create taskboard-net
+docker network create survey-net
 
-docker run -d --network taskboard-net --name taskboard-db \
-  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=taskboard \
-  -e MYSQL_USER=appuser -e MYSQL_PASSWORD=apppw mysql:8.4
+docker run -d --network survey-net --name survey-db \
+  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=dynamic_survey \
+  -e MYSQL_USER=survey -e MYSQL_PASSWORD=surveypw mysql:8.4
 
-docker run -d --network taskboard-net -p 8081:8080 --name taskboard-api \
-  -e SPRING_DATASOURCE_URL=jdbc:mysql://taskboard-db:3306/taskboard \
-  -e SPRING_DATASOURCE_USERNAME=appuser -e SPRING_DATASOURCE_PASSWORD=apppw \
-  taskboard-api:1.0.0
+docker run -d --network survey-net -p 8081:8080 --name survey-api \
+  -e SPRING_DATASOURCE_URL="jdbc:mysql://survey-db:3306/dynamic_survey?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true" \
+  -e SPRING_DATASOURCE_USERNAME=survey -e SPRING_DATASOURCE_PASSWORD=surveypw \
+  survey-api:1.0.0
 
-docker exec taskboard-api ping -c 2 taskboard-db
-docker logs taskboard-api | tail -20
+docker exec survey-api ping -c 2 survey-db
+docker logs survey-api | tail -20
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
 ⚠️ <b>兩個必踩的坑：</b> (1) 連線字串 port 要寫 <b>3306</b> 不是 3307 — 容器對容器不經過 <code>-p</code> 映射。
-(2) 兩個容器都要加 <code>--network taskboard-net</code>，漏一個就掉回預設網路，用 <code>docker network inspect taskboard-net</code> 可以查誰在裡面。
+(2) 兩個容器都要加 <code>--network survey-net</code>，漏一個就掉回預設網路，用 <code>docker network inspect survey-net</code> 可以查誰在裡面。
 </div>
 
 <!--
@@ -517,19 +583,21 @@ layout: default
 
 **目標：** 前端對外、後端與資料庫全部藏在內部網路。
 
-1. 沿用 `taskboard-net`，啟動 `taskboard-db`（不對外）與 `taskboard-api`（**這次也不要加 `-p`**）
-2. 幫 `taskboard-web` 寫一份 `nginx.conf`，把 `/api/` 反向代理到 `http://taskboard-api:8080/api/`，並加上 SPA 的 `try_files` fallback
-3. 重新 build `taskboard-web:1.0.0`，啟動時只開放 `-p 8080:80`
+1. 沿用 `survey-net`，啟動 `survey-db`（不對外）與 `survey-api`（**這次也不要加 `-p`**）
+2. 檢查第四章放進 `survey-web` 的 `nginx.conf`：`/api/` 反向代理到 `survey-api:8080`、`Host $http_host`、SPA 的 `try_files` fallback 都在
+3. 啟動 `survey-web:1.0.0` 加入同一網路，只開放 `-p 8080:80`
 4. 驗證：
-   - 瀏覽器打開 `http://localhost:8080` 看得到前端，新增任務會成功寫進資料庫
+   - 瀏覽器打開 `http://localhost:8080`，**註冊、登入（POST）成功**，建立問卷會寫進資料庫
    - `curl http://localhost:8081/actuator/health` **應該連不上**（API 沒對外）
-   - `docker exec taskboard-web ping -c 2 taskboard-api` 應該通
+   - `docker exec survey-web ping -c 2 survey-api` 應該通
 5. 想一想：整套只曝露一個 port，這對正式環境的資安有什麼好處？
 
 <!--
 練習二是本章的整合題，目標是前端對外，後端和資料庫全部藏在內部網路。
 
-這次 API 也不加 `-p`。要幫前端寫一份 nginx.conf，把 `/api/` 轉發給後端，並加上 try_files。重新 build 前端之後，整套只開放 8080 一個 port。
+這次 API 也不加 `-p`。先檢查前端的 nginx.conf 有沒有今天講的三個重點：轉發 /api、Host 用 `$http_host`、try_files。整套只開放 8080 一個 port。
+
+有興趣的同學可以故意把 `$http_host` 改成 `$host`，重新 build 前端，親眼看看註冊時的 403。
 
 驗證有三項，其中第二項特別重要。請大家親自確認，直接連 8081 的 API 是連不上的。
 
@@ -548,25 +616,25 @@ layout: default
 ### 提示說明
 
 ```bash
-docker run -d --network taskboard-net --name taskboard-db \
-  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=taskboard \
-  -e MYSQL_USER=appuser -e MYSQL_PASSWORD=apppw mysql:8.4
+docker run -d --network survey-net --name survey-db \
+  -e MYSQL_ROOT_PASSWORD=rootpw -e MYSQL_DATABASE=dynamic_survey \
+  -e MYSQL_USER=survey -e MYSQL_PASSWORD=surveypw mysql:8.4
 
-docker run -d --network taskboard-net --name taskboard-api \
-  -e SPRING_DATASOURCE_URL=jdbc:mysql://taskboard-db:3306/taskboard \
-  -e SPRING_DATASOURCE_USERNAME=appuser -e SPRING_DATASOURCE_PASSWORD=apppw \
-  taskboard-api:1.0.0        # 注意：沒有 -p
+docker run -d --network survey-net --name survey-api \
+  -e SPRING_DATASOURCE_URL="jdbc:mysql://survey-db:3306/dynamic_survey?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true" \
+  -e SPRING_DATASOURCE_USERNAME=survey -e SPRING_DATASOURCE_PASSWORD=surveypw \
+  survey-api:1.0.0        # 注意：沒有 -p
 
-docker run -d --network taskboard-net -p 8080:80 --name taskboard-web \
-  taskboard-web:1.0.0        # 整套只有這一個對外 port
+docker run -d --network survey-net -p 8080:80 --name survey-web \
+  survey-web:1.0.0        # 整套只有這一個對外 port
 ```
 
 <div class="mt-4 p-3 bg-blue-50 border-l-4 border-blue-400 text-gray-700 text-sm text-left">
-💡 <b>除錯順序：</b> 前端按下去沒反應時 → 先 <code>docker logs taskboard-web</code> 看 nginx 有沒有收到 <code>/api/</code> 請求 → 再 <code>docker logs taskboard-api</code> 看後端有沒有收到轉發。從外往內一層一層看。
+💡 <b>除錯順序：</b> 前端按下去沒反應時 → 先 <code>docker logs survey-web</code> 看 nginx 有沒有收到 <code>/api/</code> 請求（502 = 找不到後端）→ 再 <code>docker logs survey-api</code> 看後端有沒有收到轉發。從外往內一層一層看。
 </div>
 
 <!--
-我們來看解答。重點在 taskboard-api 這次完全沒有 `-p`，它只服務同一個網路裡的 nginx，不需要對外開放。整套只有前端那一個對外的 port。
+我們來看解答。重點在 survey-api 這次完全沒有 `-p`，它只服務同一個網路裡的 nginx，不需要對外開放。整套只有前端那一個對外的 port。
 
 回答第五題。只開放一個 port，代表防火牆規則簡單，需要稽核的入口只有一個。攻擊者從外面連不到 API，也掃不到資料庫的弱密碼，少了一整個攻擊面。
 
@@ -625,9 +693,9 @@ layout: end
 有任何問題嗎？
 
 <!--
-這一章我們讓 TaskBoard 的容器學會用名字互相溝通，也把後端和資料庫藏進了內部網路。
+這一章我們讓問卷系統的容器學會用名字互相溝通，也把後端和資料庫藏進了內部網路。
 
-建議大家保留練習二做好的 taskboard-net 和三個容器，下一章處理資料持久化時會接著用。我們下一章見。
+建議大家保留練習二做好的 survey-net 和三個容器，下一章處理資料持久化時會接著用。我們下一章見。
 
 【講師】開放 Q&A，可以引導大家回想容器對容器為什麼用 3306、自訂網路和預設網路的差別。
 -->

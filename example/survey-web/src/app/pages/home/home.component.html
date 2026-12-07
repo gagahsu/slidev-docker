@@ -1,0 +1,56 @@
+<div class="apple-page">
+  <section class="home-hero">
+    <p class="apple-eyebrow">線上動態問卷平台</p>
+    <h1 class="home-hero__title">探索並參與最新問卷</h1>
+    <p class="home-hero__subtitle">
+      簡潔直覺的作答體驗，您的每一份回饋都能協助團隊做出更精準的決策。
+    </p>
+    <div class="home-hero__actions">
+      <a class="apple-link home-hero__link" routerLink="/surveys">
+        瀏覽全部問卷 <mat-icon>chevron_right</mat-icon>
+      </a>
+    </div>
+  </section>
+
+  @if (surveys().length > 0) {
+    <div class="home-section-head">
+      <h2 class="home-section-head__title">進行中的問卷</h2>
+      <span class="home-section-head__count">共 {{ surveys().length }} 份開放填寫</span>
+    </div>
+
+    <div class="card-grid">
+      @for (survey of surveys(); track survey.id) {
+        <mat-card class="apple-card--interactive survey-card">
+          <div class="survey-card__top">
+            <span class="apple-pill apple-pill--ongoing">
+              <span class="survey-card__dot"></span> 進行中
+            </span>
+            <span class="survey-card__date">開放至 {{ survey.endDate }}</span>
+          </div>
+
+          <h3 class="survey-card__title">{{ survey.title }}</h3>
+
+          <p class="survey-card__desc line-clamp-3">
+            {{ survey.description || '本問卷尚無詳細說明，點擊下方按鈕即可開始填寫。' }}
+          </p>
+
+          <div class="survey-card__footer">
+            <button mat-raised-button color="primary" type="button" [routerLink]="['/fill', survey.id]">
+              立即填寫
+              <mat-icon>arrow_forward</mat-icon>
+            </button>
+          </div>
+        </mat-card>
+      }
+    </div>
+  } @else {
+    <div class="apple-empty-state">
+      <mat-icon>inbox</mat-icon>
+      <h3>目前沒有進行中的問卷</h3>
+      <p>您可以前往問卷查詢頁面瀏覽歷史問卷與統計結果，或稍後再回來查看。</p>
+      <button mat-stroked-button type="button" class="apple-btn-secondary" routerLink="/surveys">
+        前往問卷查詢
+      </button>
+    </div>
+  }
+</div>

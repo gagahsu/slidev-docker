@@ -1,0 +1,85 @@
+name: dynamic-survey
+
+services:
+  survey-db:
+    image: mysql:8.4
+    container_name: survey-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: dynamic_survey
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - survey-db-data:/var/lib/mysql
+    ports:
+      - "127.0.0.1:3307:3306"          # 只開給本機的 DB 工具連線
+    networks:
+      - survey-net
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  survey-api:
+    build: ./survey-api
+    image: ${REGISTRY_USER:-local}/survey-api:${APP_VERSION:-1.0.0}
+    container_name: survey-api
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://survey-db:3306/dynamic_survey?useSSL=false&serverTimezone=UTC&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: ${DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      SPRING_JPA_SHOW_SQL: "false"
+    ports:
+      - "8081:8080"                    # 方便直接測 API；正式環境可拿掉
+    networks:
+      - survey-net
+    depends_on:
+      survey-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M
+    restart: unless-stopped
+
+  survey-web:
+    build: ./survey-web
+    image: ${REGISTRY_USER:-local}/survey-web:${APP_VERSION:-1.0.0}
+    container_name: survey-web
+    ports:
+      - "8080:80"
+    networks:
+      - survey-net
+    depends_on:
+      survey-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    restart: unless-stopped
+
+networks:
+  survey-net:
+    name: survey-net
+
+volumes:
+  survey-db-data:
+    name: survey-db-data
